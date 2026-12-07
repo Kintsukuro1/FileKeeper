@@ -481,11 +481,12 @@ async function main() {
       const input = document.getElementById("cleanup-root");
       input.value = ${JSON.stringify(nextRoot)};
       input.dispatchEvent(new Event("input", { bubbles: true }));
+      document.getElementById("cleanup-docker").checked = true;
     })()`);
     await scrollTo("#limpieza");
     await click("#cleanup-scan");
     await waitFor("reporte de limpieza", async () =>
-      (await evaluate("!document.getElementById('cleanup-report').hidden")), 30000);
+      (await evaluate("!document.getElementById('cleanup-report').hidden")), 40000);
     const cleanup = await evaluate(`(() => {
       const text = (selector) => document.querySelector(selector)?.textContent?.trim() ?? "";
       return {
@@ -501,6 +502,11 @@ async function main() {
     check("limpieza clasifica cachés", cleanup.categories.some((row) => row.includes("caches")));
     check("limpieza muestra archivos grandes", cleanup.top > 0);
     check("limpieza dry-run no falla", cleanup.status.includes("No se modificó"));
+    const docker = await evaluate(`({
+      visible: !document.getElementById("cleanup-docker-details").hidden,
+      summary: document.getElementById("cleanup-docker-summary").textContent,
+    })`);
+    check("limpieza consulta Docker sin fallar", docker.visible && docker.summary.includes("Docker"));
     await screenshot("08-limpieza.png");
 
     const selectedPath = await evaluate(

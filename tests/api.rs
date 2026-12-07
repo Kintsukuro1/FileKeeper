@@ -579,14 +579,18 @@ async fn job_cleanup_escanea_sin_modificar() {
         "POST",
         "/api/jobs/cleanup-scan",
         Some(&token(&settings)),
-        Some(json!({ "root": scan_root.to_string_lossy(), "include_duplicates": false })),
+        Some(json!({
+            "root": scan_root.to_string_lossy(),
+            "include_duplicates": false,
+            "include_docker": true
+        })),
         "127.0.0.1",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     let job_id = body["job_id"].as_str().unwrap().to_string();
 
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
     loop {
         let (_, job) = send(
             &app,
@@ -606,6 +610,7 @@ async fn job_cleanup_escanea_sin_modificar() {
                     .iter()
                     .any(|category| category["name"] == "caches")
             );
+            assert_eq!(job["result"]["docker"]["requested"], true);
             break;
         }
         assert!(job["state"] != "failed", "{job}");

@@ -3,6 +3,7 @@
 //! Este módulo solo lee. El dry-run calcula espacio recuperable, duplicados y
 //! riesgos; mover a cuarentena será otro módulo/operación.
 
+pub mod docker;
 pub mod quarantine;
 
 use std::collections::HashMap;
@@ -50,6 +51,7 @@ pub struct CleanupReport {
     pub top_files: Vec<TopFile>,
     pub duplicates: Vec<DuplicateReport>,
     pub duplicate_bytes: u64,
+    pub docker: docker::DockerReport,
     pub warnings: Vec<String>,
     pub started_at: String,
     pub finished_at: String,
@@ -83,6 +85,7 @@ pub struct DuplicateReport {
 pub struct CleanupOptions {
     pub root: PathBuf,
     pub include_duplicates: bool,
+    pub include_docker: bool,
     pub max_files: u64,
 }
 
@@ -91,6 +94,7 @@ impl CleanupOptions {
         Self {
             root,
             include_duplicates,
+            include_docker: false,
             max_files: DEFAULT_MAX_FILES,
         }
     }
@@ -220,6 +224,12 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
         ));
     }
 
+    let docker = if options.include_docker {
+        docker::inspect()
+    } else {
+        docker::DockerReport::default()
+    };
+
     Ok(CleanupReport {
         root: options.root.to_string_lossy().into_owned(),
         files: accumulator.files,
@@ -228,6 +238,7 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
         top_files,
         duplicates,
         duplicate_bytes,
+        docker,
         warnings,
         started_at,
         finished_at: Utc::now().to_rfc3339(),
@@ -484,6 +495,7 @@ mod tests {
             &CleanupOptions {
                 root,
                 include_duplicates: false,
+                include_docker: false,
                 max_files: 100,
             },
         )
@@ -527,6 +539,7 @@ mod tests {
             &CleanupOptions {
                 root,
                 include_duplicates: true,
+                include_docker: false,
                 max_files: 100,
             },
         )

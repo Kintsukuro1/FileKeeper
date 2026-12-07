@@ -78,6 +78,11 @@ const cleanupDuplicatesList = document.getElementById("cleanup-duplicates-list")
 const cleanupWarningsDetails = document.getElementById("cleanup-warnings-details");
 const cleanupWarningsSummary = document.getElementById("cleanup-warnings-summary");
 const cleanupWarningsList = document.getElementById("cleanup-warnings-list");
+const cleanupDocker = document.getElementById("cleanup-docker");
+const cleanupDockerDetails = document.getElementById("cleanup-docker-details");
+const cleanupDockerSummary = document.getElementById("cleanup-docker-summary");
+const cleanupDockerItems = document.getElementById("cleanup-docker-items");
+const cleanupDockerWarning = document.getElementById("cleanup-docker-warning");
 const cleanupExportJson = document.getElementById("cleanup-export-json");
 const cleanupExportMd = document.getElementById("cleanup-export-md");
 const cleanupQuarantineStart = document.getElementById("cleanup-quarantine-start");
@@ -847,6 +852,28 @@ function renderCleanup(report) {
     "aviso del escaneo",
     "avisos del escaneo",
   );
+
+  const docker = report.docker ?? {};
+  cleanupDockerDetails.hidden = !docker.requested;
+  cleanupDockerItems.replaceChildren();
+  for (const item of docker.items ?? []) {
+    const row = document.createElement("tr");
+    const kind = el("th", item.kind);
+    kind.scope = "row";
+    row.append(kind);
+    row.append(el("td", item.total));
+    row.append(el("td", item.active));
+    row.append(el("td", item.size));
+    row.append(el("td", item.reclaimable));
+    cleanupDockerItems.append(row);
+  }
+  if (docker.requested) {
+    cleanupDockerSummary.textContent = docker.available
+      ? "Docker respondió. Este reporte es solo lectura."
+      : `Docker no disponible: ${docker.error ?? "sin detalle"}`;
+  }
+  cleanupDockerWarning.hidden = !docker.warning;
+  cleanupDockerWarning.textContent = docker.warning ?? "";
 }
 
 function downloadText(filename, text, type) {
@@ -899,6 +926,7 @@ async function runCleanup() {
       {
         root: root || null,
         include_duplicates: cleanupDuplicates.checked,
+        include_docker: cleanupDocker.checked,
       },
       true,
     );

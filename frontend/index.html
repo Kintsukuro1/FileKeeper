@@ -174,6 +174,10 @@
         <input id="cleanup-duplicates" type="checkbox" checked>
         Buscar duplicados exactos (hash)
       </label>
+      <label class="check">
+        <input id="cleanup-docker" type="checkbox">
+        Consultar Docker (solo lectura; no toca volúmenes)
+      </label>
       <div class="actions">
         <button id="cleanup-scan" type="button" class="primary">Escanear</button>
         <button id="cleanup-cancel" type="button" hidden>Cancelar escaneo</button>
@@ -234,6 +238,27 @@
         <details id="cleanup-warnings-details" hidden>
           <summary id="cleanup-warnings-summary"></summary>
           <ul id="cleanup-warnings-list"></ul>
+        </details>
+
+        <details id="cleanup-docker-details" hidden>
+          <summary>Docker (solo lectura)</summary>
+          <p id="cleanup-docker-summary"></p>
+          <div class="table-wrapper" role="region" aria-labelledby="cleanup-docker-caption" tabindex="0">
+            <table>
+              <caption id="cleanup-docker-caption">Uso de Docker</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Tipo</th>
+                  <th scope="col">Total</th>
+                  <th scope="col">Activos</th>
+                  <th scope="col">Tamaño</th>
+                  <th scope="col">Recuperable</th>
+                </tr>
+              </thead>
+              <tbody id="cleanup-docker-items"></tbody>
+            </table>
+          </div>
+          <p id="cleanup-docker-warning" class="review-warning" hidden></p>
         </details>
 
         <div class="actions">

@@ -252,6 +252,8 @@ struct CleanupRequest {
     root: Option<String>,
     #[serde(default)]
     include_duplicates: bool,
+    #[serde(default)]
+    include_docker: bool,
     max_files: Option<u64>,
 }
 
@@ -711,6 +713,7 @@ async fn cleanup_scan_job(
         )));
     }
     let mut options = CleanupOptions::new(root, body.include_duplicates);
+    options.include_docker = body.include_docker;
     if let Some(max_files) = body.max_files {
         options.max_files = max_files.clamp(1, 1_000_000);
     }

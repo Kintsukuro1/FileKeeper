@@ -23,7 +23,7 @@ servida por la misma API.
 | `core/safe_ops` | Planificar, validar y aplicar movimientos; nunca sobrescribir | Implementado; expuesto por CLI y API |
 | `core/journal` | Persistir operaciones, items y escaneos en SQLite | Implementado con reconciliación al abrir |
 | `modules/downloads` | Organize manual y watcher: clasificación, riesgo, duplicados y colisiones. Sin descompresión | Implementado |
-| `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte dry-run y cuarentena | Dry-run y cuarentena; Docker pendiente |
+| `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte dry-run y cuarentena | Dry-run, Docker read-only y cuarentena |
 | `api` | Axum local: journal, escritura autenticada y UI | Implementado |
 | `frontend` | UI local en HTML/JS sin build | Implementado (Bandeja, Historial y Configuración) |
 

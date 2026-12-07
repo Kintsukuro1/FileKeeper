@@ -36,7 +36,7 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Top de archivos grandes.
 - [x] Cachés de desarrollo.
 - [x] Cachés de navegadores.
-- [ ] Integración con Docker (solo lectura).
+- [x] Integración con Docker (solo lectura).
 - [x] Cuarentena y undo (purga CLI por retención).
 - [ ] Tests de seguridad: links, permisos, rutas largas.
 
