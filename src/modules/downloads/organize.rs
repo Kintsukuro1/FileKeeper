@@ -11,7 +11,7 @@ use std::time::UNIX_EPOCH;
 use chrono::{Datelike, Utc};
 
 use crate::config::Settings;
-use crate::core::duplicates::{DuplicateScan, find_duplicates};
+use crate::core::duplicates::{DuplicateScan, HashCache, find_duplicates, find_duplicates_cached};
 use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, is_link_like, scan};
 use crate::core::rules::{Flag, Rules, classify, load_rules};
 use crate::core::safe_ops::{MoveRequest, Plan, SafeOpsError, is_within, plan_moves};
@@ -176,6 +176,7 @@ pub fn plan_organize(
     config: &OrganizeConfig,
     recursive: bool,
     archive: Option<&[FileEntry]>,
+    hash_cache: Option<&mut HashCache>,
 ) -> Result<OrganizePlan, OrganizeError> {
     let origin = absolute(path);
     if is_within(
@@ -200,7 +201,10 @@ pub fn plan_organize(
         }
     };
 
-    let duplicates = find_duplicates(&entries, archive);
+    let duplicates = match hash_cache {
+        Some(cache) => find_duplicates_cached(&entries, archive, cache),
+        None => find_duplicates(&entries, archive),
+    };
     let candidate_paths: HashSet<&Path> =
         entries.iter().map(|entry| entry.path.as_path()).collect();
     let duplicate_candidates: HashSet<PathBuf> = duplicates
@@ -628,7 +632,7 @@ mod tests {
         let pdf = config.watch_root.join("factura.pdf");
         fs::write(&pdf, "x").unwrap();
 
-        let snapshot = plan_organize(&config.watch_root, &config, false, None).unwrap();
+        let snapshot = plan_organize(&config.watch_root, &config, false, None, None).unwrap();
 
         assert!(snapshot.plan.ok());
         assert_eq!(snapshot.plan.items.len(), 1);
@@ -645,7 +649,7 @@ mod tests {
         fs::create_dir_all(managed.parent().unwrap()).unwrap();
         fs::write(&managed, "x").unwrap();
 
-        let error = plan_organize(&managed, &config, false, None).unwrap_err();
+        let error = plan_organize(&managed, &config, false, None, None).unwrap_err();
 
         assert!(matches!(error, OrganizeError::Managed(_)));
     }
@@ -664,7 +668,7 @@ mod tests {
         let candidate = config.watch_root.join("factura.pdf");
         fs::write(&candidate, "pdf").unwrap();
 
-        let snapshot = plan_organize(&config.watch_root, &config, false, None).unwrap();
+        let snapshot = plan_organize(&config.watch_root, &config, false, None, None).unwrap();
 
         let decision = &snapshot.decisions[0];
         assert!(decision.duplicate);

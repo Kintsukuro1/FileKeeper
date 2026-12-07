@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::config::Settings;
-use crate::core::inventory::FileEntry;
+use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, scan};
 use crate::core::journal::{self, JournalError};
 use crate::core::safe_ops::{ApplyResult, PlanProblem, SafeOpsError, apply_plan, undo_operation};
 use crate::modules::downloads::organize::{
@@ -180,6 +180,7 @@ pub fn build_app(settings: Settings) -> Result<Router, ApiError> {
         .route("/api/settings", get(api_settings))
         .route("/api/operations", get(list_operations))
         .route("/api/operations/{id}", get(get_operation))
+        .route("/api/review", get(review))
         .route("/api/organize/plan", post(organize_plan))
         .route("/api/organize/apply", post(organize_apply))
         .route("/api/operations/{id}/undo", post(operation_undo))
@@ -269,6 +270,36 @@ async fn get_operation(
     Ok(Json(payload))
 }
 
+async fn review(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let root = &state.organize.review_root;
+    let entries = if root.is_dir() {
+        scan(root, DEFAULT_SKIP_DIRS).map_err(|error| ApiError::internal(error.to_string()))?
+    } else {
+        Vec::new()
+    };
+    let files: Vec<Value> = entries
+        .iter()
+        .filter(|entry| entry.ok())
+        .map(|entry| {
+            let folder = entry
+                .path
+                .parent()
+                .and_then(|parent| parent.strip_prefix(root).ok())
+                .map(|parent| parent.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            json!({
+                "folder": folder,
+                "path": entry.path.to_string_lossy(),
+                "size": entry.size,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "root": root.to_string_lossy(),
+        "files": files,
+    })))
+}
+
 async fn organize_plan(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -346,7 +377,7 @@ fn plan_for(state: &AppState, body: &OrganizeRequest) -> Result<OrganizePlan, Ap
     } else {
         Some(empty.as_slice())
     };
-    plan_organize(&path, &state.organize, body.recursive, archive).map_err(ApiError::from)
+    plan_organize(&path, &state.organize, body.recursive, archive, None).map_err(ApiError::from)
 }
 
 fn plan_payload(snapshot: &OrganizePlan, config: &OrganizeConfig) -> Value {

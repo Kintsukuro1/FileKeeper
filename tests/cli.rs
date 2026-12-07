@@ -265,3 +265,55 @@ fn undo_inexistente_falla() {
     assert!(!output.status.success());
     assert!(stdout(&output).contains("No existe la operación 99"));
 }
+
+#[test]
+fn watch_once_con_estabilidad_cero_mueve() {
+    let env = Env::new();
+    let pdf = env.bind("factura.pdf", "pdf");
+
+    let output = env.run(&[
+        "watch",
+        "--once",
+        "--stable-seconds",
+        "0",
+        "--tick-seconds",
+        "1",
+    ]);
+
+    assert!(output.status.success(), "{}", combined(&output));
+    assert!(!pdf.exists());
+    assert!(
+        env.downloads
+            .join("Clasificado")
+            .join("documentos")
+            .join(current_year().to_string())
+            .join("factura.pdf")
+            .exists()
+    );
+}
+
+#[test]
+fn watch_no_puede_correr_dos_veces() {
+    use std::process::Stdio;
+
+    let env = Env::new();
+    let mut first = Command::new(env!("CARGO_BIN_EXE_filekeeper"))
+        .args(["watch", "--tick-seconds", "1"])
+        .env("FILEKEEPER_DATA_DIR", &env.data)
+        .env("FILEKEEPER_DB_PATH", env.data.join("fk.db"))
+        .env("FILEKEEPER_DOWNLOADS_ROOT", &env.downloads)
+        .env("FILEKEEPER_RULES_PATH", env.data.join("rules.yaml"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+
+    let second = env.run(&["watch", "--once", "--stable-seconds", "0"]);
+
+    first.kill().unwrap();
+    first.wait().unwrap();
+
+    assert!(!second.status.success());
+    assert!(combined(&second).contains("Ya hay un watcher"));
+}

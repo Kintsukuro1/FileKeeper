@@ -314,6 +314,24 @@ async fn apply_con_problemas_da_400() {
 }
 
 #[tokio::test]
+async fn review_lista_la_cola() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let review = settings.downloads_root.join("Revisar").join("Duplicados");
+    fs::create_dir_all(&review).unwrap();
+    fs::write(review.join("copia.txt"), "x").unwrap();
+    let app = build_app(settings).unwrap();
+
+    let (status, body) = send(&app, "GET", "/api/review", None, None, "127.0.0.1").await;
+
+    assert_eq!(status, StatusCode::OK);
+    let files = body["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["folder"], "Duplicados");
+    assert!(files[0]["path"].as_str().unwrap().ends_with("copia.txt"));
+}
+
+#[tokio::test]
 async fn undo_inexistente_da_404() {
     let dir = tempfile::tempdir().unwrap();
     let settings = settings(dir.path());

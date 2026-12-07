@@ -10,6 +10,8 @@ use std::time::SystemTime;
 use crate::core::hashing::sha256_file;
 use crate::core::inventory::FileEntry;
 
+pub type HashCache = HashMap<PathBuf, (SystemTime, u64, String)>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateGroup {
     pub sha256: String,
@@ -37,6 +39,17 @@ impl DuplicateScan {
 }
 
 pub fn find_duplicates(candidates: &[FileEntry], archive: &[FileEntry]) -> DuplicateScan {
+    let mut cache = HashCache::new();
+    find_duplicates_cached(candidates, archive, &mut cache)
+}
+
+/// Igual que `find_duplicates`, reusando hashes ya calculados. El cache se
+/// valida por tamaño y fecha: si el archivo cambió, se vuelve a hashear.
+pub fn find_duplicates_cached(
+    candidates: &[FileEntry],
+    archive: &[FileEntry],
+    cache: &mut HashCache,
+) -> DuplicateScan {
     let mut unique: HashMap<&Path, &FileEntry> = HashMap::new();
     for entry in candidates.iter().chain(archive.iter()) {
         if entry.error.is_some() || entry.size == 0 {
@@ -59,18 +72,36 @@ pub fn find_duplicates(candidates: &[FileEntry], archive: &[FileEntry]) -> Dupli
 
         let mut by_digest: HashMap<String, Vec<&FileEntry>> = HashMap::new();
         for entry in entries {
-            match sha256_file(&entry.path) {
-                Ok(result) if result.stable => {
+            let cached = cache.get(&entry.path).and_then(|(mtime, size, digest)| {
+                (*mtime == entry.mtime && *size == entry.size).then(|| digest.clone())
+            });
+            let sha256 = match cached {
+                Some(digest) => {
                     scan.hashed += 1;
-                    scan.hashes
-                        .insert(entry.path.clone(), result.sha256.clone());
-                    by_digest.entry(result.sha256).or_default().push(entry);
+                    digest
                 }
-                Ok(_) => scan
-                    .warnings
-                    .push((entry.path.clone(), "cambió mientras se hasheaba".into())),
-                Err(error) => scan.warnings.push((entry.path.clone(), error.to_string())),
-            }
+                None => match sha256_file(&entry.path) {
+                    Ok(result) if result.stable => {
+                        scan.hashed += 1;
+                        cache.insert(
+                            entry.path.clone(),
+                            (entry.mtime, entry.size, result.sha256.clone()),
+                        );
+                        result.sha256
+                    }
+                    Ok(_) => {
+                        scan.warnings
+                            .push((entry.path.clone(), "cambió mientras se hasheaba".into()));
+                        continue;
+                    }
+                    Err(error) => {
+                        scan.warnings.push((entry.path.clone(), error.to_string()));
+                        continue;
+                    }
+                },
+            };
+            scan.hashes.insert(entry.path.clone(), sha256.clone());
+            by_digest.entry(sha256).or_default().push(entry);
         }
 
         for (sha256, same) in by_digest {
@@ -309,5 +340,60 @@ mod tests {
         let copies: HashSet<PathBuf> = group.copies.iter().cloned().collect();
         assert_eq!(copies, HashSet::from([second, candidate.clone()]));
         assert!(scan.duplicate_paths().contains(&candidate));
+    }
+
+    #[test]
+    fn usa_el_cache_de_hashes() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("a.txt");
+        let second = root.path().join("b.txt");
+        fs::write(&first, "aaaa").unwrap();
+        fs::write(&second, "bbbb").unwrap();
+        let first_entry = entry(&first);
+        let second_entry = entry(&second);
+        let mut cache = HashCache::new();
+        cache.insert(
+            first_entry.path.clone(),
+            (first_entry.mtime, first_entry.size, "hash-falso".into()),
+        );
+        cache.insert(
+            second_entry.path.clone(),
+            (second_entry.mtime, second_entry.size, "hash-falso".into()),
+        );
+
+        let scan = find_duplicates_cached(&[first_entry, second_entry], &[], &mut cache);
+
+        assert_eq!(scan.groups.len(), 1);
+    }
+
+    #[test]
+    fn invalida_el_cache_si_cambia_la_fecha() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("a.txt");
+        let second = root.path().join("b.txt");
+        fs::write(&first, "igual").unwrap();
+        fs::write(&second, "igual").unwrap();
+        let first_entry = entry(&first);
+        let second_entry = entry(&second);
+        let real_sha = sha256_file(&first).unwrap().sha256;
+        let mut cache = HashCache::new();
+        cache.insert(
+            first_entry.path.clone(),
+            (UNIX_EPOCH, first_entry.size, "hash-viejo".into()),
+        );
+        cache.insert(
+            second_entry.path.clone(),
+            (second_entry.mtime, second_entry.size, "hash-viejo".into()),
+        );
+
+        let scan = find_duplicates_cached(
+            &[first_entry.clone(), second_entry.clone()],
+            &[],
+            &mut cache,
+        );
+
+        assert_eq!(scan.hashes[&first_entry.path], real_sha);
+        assert_eq!(scan.hashes[&second_entry.path], "hash-viejo");
+        assert!(scan.groups.is_empty());
     }
 }

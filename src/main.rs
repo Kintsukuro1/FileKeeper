@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use filekeeper::config::Settings;
@@ -14,6 +15,7 @@ use filekeeper::core::safe_ops::{apply_plan, undo_operation};
 use filekeeper::modules::downloads::organize::{
     OrganizeConfig, OrganizePlan, keeper_map, plan_organize,
 };
+use filekeeper::modules::downloads::watcher;
 
 #[derive(Parser)]
 #[command(
@@ -59,6 +61,20 @@ enum Command {
         #[arg(long, default_value_t = 8765)]
         port: u16,
     },
+    /// Observa Descargas y aplica el plan cuando el archivo se estabiliza.
+    Watch {
+        /// Una sola pasada (útil para probar).
+        #[arg(long)]
+        once: bool,
+        /// Segundos que el tamaño debe quedarse quieto.
+        #[arg(long, default_value_t = 3)]
+        stable_seconds: u64,
+        /// Segundos entre pasadas.
+        #[arg(long, default_value_t = 2)]
+        tick_seconds: u64,
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -84,6 +100,12 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
         } => organize(path, root, recursive, skip_destination, apply),
         Command::Undo { operation_id, root } => undo(operation_id, root),
         Command::Serve { port } => serve(port),
+        Command::Watch {
+            once,
+            stable_seconds,
+            tick_seconds,
+            root,
+        } => watch(once, stable_seconds, tick_seconds, root),
     }
 }
 
@@ -142,7 +164,7 @@ fn organize(
     } else {
         None
     };
-    let snapshot = plan_organize(&origin, &config, recursive, archive)?;
+    let snapshot = plan_organize(&origin, &config, recursive, archive, None)?;
     print_plan(&snapshot, &config, &origin);
 
     if !snapshot.plan.ok() {
@@ -212,6 +234,24 @@ fn serve(port: u16) -> Result<u8, Box<dyn Error>> {
         .enable_all()
         .build()?;
     runtime.block_on(filekeeper::api::serve(settings, port))?;
+    Ok(0)
+}
+
+fn watch(
+    once: bool,
+    stable_seconds: u64,
+    tick_seconds: u64,
+    root: Option<PathBuf>,
+) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    let config = OrganizeConfig::from_settings(&settings, root.as_deref())?;
+    watcher::run(
+        &settings,
+        config,
+        once,
+        stable_seconds,
+        Duration::from_secs(tick_seconds.max(1)),
+    )?;
     Ok(0)
 }
 
