@@ -10,9 +10,9 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Clasificación por extensión y marcas de riesgo.
 - [x] Esquema SQLite para operaciones y escaneos.
 - [x] Tests iniciales.
-- [ ] Escáner con progreso y cancelación.
+- [x] Escáner con progreso y cancelación.
 - [x] Hash SHA-256 en streaming.
-- [ ] Reporte JSON/Markdown.
+- [x] Reporte JSON/Markdown.
 - [x] `safe_ops` con plan, apply y undo.
 - [x] Journal integrado en la API (lectura y escritura autenticada).
 
@@ -30,11 +30,12 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 
 ## Fase 2 — Limpieza (29)
 
-- [ ] Escaneo por categorías.
-- [ ] Reporte dry-run exportable.
-- [ ] Detección de duplicados.
-- [ ] Top de archivos grandes.
-- [ ] Cachés de desarrollo y navegadores.
+- [x] Escaneo por categorías.
+- [x] Reporte dry-run exportable.
+- [x] Detección de duplicados.
+- [x] Top de archivos grandes.
+- [x] Cachés de desarrollo.
+- [ ] Cachés de navegadores.
 - [ ] Integración con Docker (solo lectura).
 - [ ] Cuarentena y undo.
 - [ ] Tests de seguridad: links, permisos, rutas largas.
@@ -45,7 +46,7 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Pantalla Bandeja: plan, confirmación, cola de revisión.
 - [x] Revisión accionable (mover a Clasificado, copiar ruta) y subcarpetas opcionales.
 - [x] Pantalla Configuración: raíz, modo recursivo y reglas de ejemplo.
-- [ ] Pantalla Limpieza: escaneo, categorías, dry-run, confirmación.
+- [x] Pantalla Limpieza: escaneo, categorías y dry-run (cuarentena/borrado pendiente).
 - [x] Pantalla Historial: operaciones, detalle por archivo y undo.
 - [x] Historial paginado, vista previa de lotes grandes y errores por archivo.
 - [x] Token local para la API (escritura autenticada; la UI lo recibe en la página).
@@ -56,7 +57,7 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 
 - [x] Script de arranque para Windows (`scripts/dev.ps1`).
 - [x] Arranque conjunto de API y watcher (`filekeeper start`).
-- [ ] Backup de la base SQLite.
+- [x] Backup de la base SQLite.
 - [x] Ejecutable único (`cargo build --release`).
 - [ ] Documentación de uso (más allá del README).
 - [ ] Prueba de restauración y desinstalación limpia.

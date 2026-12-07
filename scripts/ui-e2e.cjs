@@ -456,6 +456,34 @@ async function main() {
     await click("#rules-save");
     await waitFor("reglas restauradas", async () => (await state()).status.includes("Reglas guardadas"), 20000);
     check("reglas originales restauradas", fs.readFileSync(rulesPath, "utf8").includes(".pdf"));
+
+    fs.mkdirSync(path.join(nextRoot, "node_modules"), { recursive: true });
+    fs.writeFileSync(path.join(nextRoot, "node_modules", "dependencia.js"), "cache");
+    await evaluate(`(() => {
+      const input = document.getElementById("cleanup-root");
+      input.value = ${JSON.stringify(nextRoot)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await scrollTo("#limpieza");
+    await click("#cleanup-scan");
+    await waitFor("reporte de limpieza", async () =>
+      (await evaluate("!document.getElementById('cleanup-report').hidden")), 30000);
+    const cleanup = await evaluate(`(() => {
+      const text = (selector) => document.querySelector(selector)?.textContent?.trim() ?? "";
+      return {
+        summary: text("#cleanup-summary"),
+        status: text("#cleanup-status"),
+        categories: [...document.querySelectorAll("#cleanup-categories tr")].map((row) => row.textContent),
+        top: document.querySelectorAll("#cleanup-top tr").length,
+        duplicates: document.querySelectorAll("#cleanup-duplicates-list li").length,
+        warnings: document.querySelectorAll("#cleanup-warnings-list li").length,
+      };
+    })()`);
+    check("limpieza reporta archivos", cleanup.summary.includes("archivos"));
+    check("limpieza clasifica cachés", cleanup.categories.some((row) => row.includes("caches")));
+    check("limpieza muestra archivos grandes", cleanup.top > 0);
+    check("limpieza dry-run no falla", cleanup.status.includes("No se modificó"));
+    await screenshot("08-limpieza.png");
   } else if (MODE === "start") {
     await waitFor("watcher activo", async () => (await state()).watcher.includes("Watcher activo"), 20000);
     await waitFor(

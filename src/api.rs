@@ -26,6 +26,8 @@ use crate::core::safe_ops::{
     ApplyResult, MoveRequest, Plan, PlanProblem, SafeOpsError, apply_plan, is_within, plan_moves,
     strip_verbatim, undo_operation,
 };
+use crate::jobs::Jobs;
+use crate::modules::cleanup::{CleanupOptions, scan as cleanup_scan};
 use crate::modules::downloads::organize::{
     OrganizeConfig, OrganizeError, OrganizePlan, entry_for, keeper_map, plan_organize,
 };
@@ -164,6 +166,7 @@ struct AppState {
     organize: Arc<RwLock<OrganizeConfig>>,
     token: String,
     watcher: Arc<Mutex<WatcherStatus>>,
+    jobs: Jobs,
 }
 
 impl AppState {
@@ -238,6 +241,14 @@ struct ReviewRequest {
 #[derive(Debug, Deserialize)]
 struct RulesRequest {
     yaml: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CleanupRequest {
+    root: Option<String>,
+    #[serde(default)]
+    include_duplicates: bool,
+    max_files: Option<u64>,
 }
 
 fn default_true() -> bool {
@@ -327,6 +338,7 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, ApiError> {
         organize: Arc::new(RwLock::new(organize)),
         token,
         watcher: Arc::new(Mutex::new(WatcherStatus::default())),
+        jobs: Jobs::new(),
     }))
 }
 
@@ -337,6 +349,10 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/static/style.css", get(style_css))
         .route("/health", get(health))
         .route("/api/status", get(api_status))
+        .route("/api/jobs/{id}", get(get_job))
+        .route("/api/jobs/{id}/cancel", post(cancel_job))
+        .route("/api/jobs/organize-plan", post(organize_plan_job))
+        .route("/api/jobs/cleanup-scan", post(cleanup_scan_job))
         .route("/api/settings", get(api_settings).put(update_settings))
         .route("/api/rules", get(api_rules).put(update_rules))
         .route("/api/operations", get(list_operations))
@@ -546,6 +562,75 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Json<Value> {
         "rules_error": config.rules_error,
         "recursive": config.recursive,
     }))
+}
+
+async fn get_job(
+    State(state): State<Arc<AppState>>,
+    AxumPath(job_id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    match state.jobs.get(&job_id) {
+        Some(job) => Ok(Json(json!(job))),
+        None => Err(ApiError::new(StatusCode::NOT_FOUND, "No existe el job")),
+    }
+}
+
+async fn cancel_job(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(job_id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    let cancelled = state.jobs.cancel(&job_id);
+    if !cancelled {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "No existe el job"));
+    }
+    Ok(Json(json!({ "job_id": job_id, "cancelled": true })))
+}
+
+async fn organize_plan_job(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<OrganizeRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    let job_state = state.clone();
+    let job_id = state.jobs.start("organize-plan", None, move |context| {
+        context.set_phase("planificando");
+        let snapshot = plan_for(&job_state, &body).map_err(|error| error.to_string())?;
+        context.check_cancelled()?;
+        let config = current_config(&job_state);
+        Ok(plan_payload(&snapshot, &config))
+    });
+    Ok(Json(json!({ "job_id": job_id })))
+}
+
+async fn cleanup_scan_job(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<CleanupRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    let root = body
+        .root
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| current_config(&state).watch_root.clone());
+    if !root.is_dir() {
+        return Err(ApiError::bad_request(format!(
+            "La raíz {} no existe o no es una carpeta",
+            root.display()
+        )));
+    }
+    let mut options = CleanupOptions::new(root, body.include_duplicates);
+    if let Some(max_files) = body.max_files {
+        options.max_files = max_files.clamp(1, 1_000_000);
+    }
+    let job_id = state.jobs.start("cleanup-scan", None, move |context| {
+        context.set_phase("recorriendo");
+        let report = cleanup_scan(&context, &options)?;
+        serde_json::to_value(report).map_err(|error| error.to_string())
+    });
+    Ok(Json(json!({ "job_id": job_id })))
 }
 
 async fn update_settings(

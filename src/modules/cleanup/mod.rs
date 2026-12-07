@@ -1,0 +1,507 @@
+//! Limpieza (idea 29): escaneo explicativo, sin borrar nada.
+//!
+//! Este módulo solo lee. El dry-run calcula espacio recuperable, duplicados y
+//! riesgos; mover a cuarentena será otro módulo/operación.
+
+use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use chrono::Utc;
+use serde::Serialize;
+
+use crate::core::duplicates::find_duplicates;
+use crate::core::inventory::{FileEntry, is_link_like};
+use crate::core::safe_ops::is_within;
+use crate::jobs::JobContext;
+
+const TOP_FILES: usize = 50;
+const DEFAULT_MAX_FILES: u64 = 200_000;
+const DEV_CACHE_NAMES: &[&str] = &[
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "target",
+    ".gradle",
+    ".next",
+    ".nuxt",
+];
+const SYSTEM_DIRS: &[&str] = &[
+    "Windows",
+    "Program Files",
+    "Program Files (x86)",
+    "ProgramData",
+    "$Recycle.Bin",
+    "System Volume Information",
+    "Recovery",
+];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanupReport {
+    pub root: String,
+    pub files: u64,
+    pub bytes: u64,
+    pub categories: Vec<CategoryReport>,
+    pub top_files: Vec<TopFile>,
+    pub duplicates: Vec<DuplicateReport>,
+    pub duplicate_bytes: u64,
+    pub warnings: Vec<String>,
+    pub started_at: String,
+    pub finished_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CategoryReport {
+    pub name: String,
+    pub files: u64,
+    pub bytes: u64,
+    pub risk: String,
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TopFile {
+    pub path: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DuplicateReport {
+    pub keeper: String,
+    pub copies: Vec<String>,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct CleanupOptions {
+    pub root: PathBuf,
+    pub include_duplicates: bool,
+    pub max_files: u64,
+}
+
+impl CleanupOptions {
+    pub fn new(root: PathBuf, include_duplicates: bool) -> Self {
+        Self {
+            root,
+            include_duplicates,
+            max_files: DEFAULT_MAX_FILES,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Accumulator {
+    files: u64,
+    bytes: u64,
+    categories: HashMap<&'static str, CategoryAccumulator>,
+    top: Vec<TopFile>,
+    entries: Vec<FileEntry>,
+    warnings: Vec<String>,
+    skipped_links: u64,
+    skipped_system: u64,
+}
+
+#[derive(Default)]
+struct CategoryAccumulator {
+    files: u64,
+    bytes: u64,
+}
+
+pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupReport, String> {
+    if !options.root.exists() {
+        return Err(format!("No existe la raíz {}", options.root.display()));
+    }
+    if !options.root.is_dir() {
+        return Err(format!(
+            "La raíz {} no es una carpeta",
+            options.root.display()
+        ));
+    }
+
+    let started_at = Utc::now().to_rfc3339();
+    let temp_roots = temp_roots();
+    let system_roots = system_roots();
+    let mut accumulator = Accumulator::default();
+    context.set_phase("recorriendo");
+    walk(
+        context,
+        &options.root,
+        options.max_files,
+        &temp_roots,
+        &system_roots,
+        &mut accumulator,
+    )?;
+
+    let mut categories: Vec<CategoryReport> = accumulator
+        .categories
+        .into_iter()
+        .map(|(name, value)| {
+            let (risk, explanation) = match name {
+                "temporales" => (
+                    "seguro",
+                    "Archivos temporales; las aplicaciones los regeneran.",
+                ),
+                "caches" => (
+                    "cuidado",
+                    "Cachés de desarrollo; se regeneran, pero cuestan tiempo y datos.",
+                ),
+                _ => ("cuidado", "Revisar antes de borrar."),
+            };
+            CategoryReport {
+                name: name.to_string(),
+                files: value.files,
+                bytes: value.bytes,
+                risk: risk.to_string(),
+                explanation: explanation.to_string(),
+            }
+        })
+        .collect();
+    categories.sort_by_key(|category| std::cmp::Reverse(category.bytes));
+
+    let mut top_files = accumulator.top;
+    top_files.sort_by_key(|file| std::cmp::Reverse(file.size));
+    top_files.truncate(TOP_FILES);
+
+    let mut duplicates = Vec::new();
+    let mut duplicate_bytes = 0_u64;
+    if options.include_duplicates && !accumulator.entries.is_empty() {
+        context.set_phase("buscando duplicados");
+        context.set_progress(accumulator.files, None);
+        let scan = find_duplicates(&accumulator.entries, &[]);
+        for warning in scan.warnings {
+            accumulator
+                .warnings
+                .push(format!("{}: {}", warning.0.display(), warning.1));
+        }
+        for group in scan.groups {
+            duplicate_bytes += group.size.saturating_mul(group.copies.len() as u64);
+            duplicates.push(DuplicateReport {
+                keeper: group.keeper.to_string_lossy().into_owned(),
+                copies: group
+                    .copies
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
+                size: group.size,
+            });
+        }
+    }
+
+    let mut warnings = accumulator.warnings;
+    if accumulator.skipped_links > 0 {
+        warnings.push(format!(
+            "{} links o junctions omitidos",
+            accumulator.skipped_links
+        ));
+    }
+    if accumulator.skipped_system > 0 {
+        warnings.push(format!(
+            "{} carpetas de sistema omitidas",
+            accumulator.skipped_system
+        ));
+    }
+
+    Ok(CleanupReport {
+        root: options.root.to_string_lossy().into_owned(),
+        files: accumulator.files,
+        bytes: accumulator.bytes,
+        categories,
+        top_files,
+        duplicates,
+        duplicate_bytes,
+        warnings,
+        started_at,
+        finished_at: Utc::now().to_rfc3339(),
+    })
+}
+
+fn walk(
+    context: &JobContext,
+    directory: &Path,
+    max_files: u64,
+    temp_roots: &[PathBuf],
+    system_roots: &[PathBuf],
+    accumulator: &mut Accumulator,
+) -> Result<(), String> {
+    context.check_cancelled()?;
+    let read_dir = match fs::read_dir(directory) {
+        Ok(read_dir) => read_dir,
+        Err(error) => {
+            accumulator.warnings.push(format!(
+                "{}: no se pudo leer ({error})",
+                directory.display()
+            ));
+            return Ok(());
+        }
+    };
+
+    for item in read_dir {
+        context.check_cancelled()?;
+        let item = match item {
+            Ok(item) => item,
+            Err(error) => {
+                accumulator.warnings.push(format!(
+                    "entrada ilegible en {}: {error}",
+                    directory.display()
+                ));
+                continue;
+            }
+        };
+        let path = item.path();
+        if is_link_like(&path) {
+            accumulator.skipped_links += 1;
+            continue;
+        }
+        let file_type = match item.file_type() {
+            Ok(file_type) => file_type,
+            Err(error) => {
+                accumulator
+                    .warnings
+                    .push(format!("{}: {error}", path.display()));
+                continue;
+            }
+        };
+        if file_type.is_dir() {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
+            if SYSTEM_DIRS
+                .iter()
+                .any(|system| name.eq_ignore_ascii_case(system))
+                || is_within(&path, system_roots)
+            {
+                accumulator.skipped_system += 1;
+                continue;
+            }
+            if DEV_CACHE_NAMES
+                .iter()
+                .any(|cache| name.eq_ignore_ascii_case(cache))
+            {
+                let (files, bytes) = directory_size(context, &path, max_files, accumulator)?;
+                add_category(accumulator, "caches", files, bytes);
+                accumulator.files = accumulator.files.saturating_add(files);
+                accumulator.bytes = accumulator.bytes.saturating_add(bytes);
+                context.set_progress(accumulator.files, None);
+                continue;
+            }
+            walk(
+                context,
+                &path,
+                max_files,
+                temp_roots,
+                system_roots,
+                accumulator,
+            )?;
+            continue;
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+        if accumulator.files >= max_files {
+            accumulator.warnings.push(format!(
+                "límite de {} archivos alcanzado; el reporte es parcial",
+                max_files
+            ));
+            return Ok(());
+        }
+        let metadata = match item.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                accumulator
+                    .warnings
+                    .push(format!("{}: {error}", path.display()));
+                continue;
+            }
+        };
+        accumulator.files += 1;
+        accumulator.bytes = accumulator.bytes.saturating_add(metadata.len());
+        if accumulator.files % 100 == 0 {
+            context.set_progress(accumulator.files, None);
+        }
+        accumulator.top.push(TopFile {
+            path: path.to_string_lossy().into_owned(),
+            size: metadata.len(),
+        });
+        accumulator.entries.push(FileEntry {
+            path: path.clone(),
+            size: metadata.len(),
+            mtime: metadata.modified().unwrap_or(UNIX_EPOCH),
+            error: None,
+        });
+        if is_within(&path, temp_roots) {
+            add_category(accumulator, "temporales", 1, metadata.len());
+        }
+    }
+    Ok(())
+}
+
+fn directory_size(
+    context: &JobContext,
+    directory: &Path,
+    max_files: u64,
+    accumulator: &mut Accumulator,
+) -> Result<(u64, u64), String> {
+    let mut files = 0_u64;
+    let mut bytes = 0_u64;
+    let read_dir = match fs::read_dir(directory) {
+        Ok(read_dir) => read_dir,
+        Err(error) => {
+            accumulator.warnings.push(format!(
+                "{}: no se pudo leer ({error})",
+                directory.display()
+            ));
+            return Ok((0, 0));
+        }
+    };
+    for item in read_dir {
+        context.check_cancelled()?;
+        let Ok(item) = item else {
+            continue;
+        };
+        let path = item.path();
+        if is_link_like(&path) {
+            accumulator.skipped_links += 1;
+            continue;
+        }
+        let Ok(file_type) = item.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            let (nested_files, nested_bytes) =
+                directory_size(context, &path, max_files, accumulator)?;
+            files = files.saturating_add(nested_files);
+            bytes = bytes.saturating_add(nested_bytes);
+        } else if file_type.is_file() {
+            if let Ok(metadata) = item.metadata() {
+                files += 1;
+                bytes = bytes.saturating_add(metadata.len());
+                if files % 100 == 0 {
+                    context.set_progress(accumulator.files + files, None);
+                }
+            }
+        }
+        if files >= max_files {
+            break;
+        }
+    }
+    Ok((files, bytes))
+}
+
+fn add_category(accumulator: &mut Accumulator, name: &'static str, files: u64, bytes: u64) {
+    let entry = accumulator.categories.entry(name).or_default();
+    entry.files = entry.files.saturating_add(files);
+    entry.bytes = entry.bytes.saturating_add(bytes);
+}
+
+fn temp_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(value) = env::var("TEMP") {
+        roots.push(PathBuf::from(value));
+    }
+    if let Ok(value) = env::var("TMP") {
+        roots.push(PathBuf::from(value));
+    }
+    let local = env::temp_dir();
+    if !roots.iter().any(|root| root == &local) {
+        roots.push(local);
+    }
+    roots
+}
+
+fn system_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for name in [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+    ] {
+        if let Ok(value) = env::var(name) {
+            roots.push(PathBuf::from(value));
+        }
+    }
+    roots
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn context() -> JobContext {
+        JobContext::new_for_tests()
+    }
+
+    #[test]
+    fn dry_run_clasifica_temporales_caches_y_grandes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("perfil");
+        let downloads = root.join("Descargas");
+        let cache = root.join("proyecto").join("node_modules");
+        fs::create_dir_all(&downloads).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(downloads.join("foto.jpg"), vec![1_u8; 32]).unwrap();
+        fs::write(cache.join("dependencia.js"), vec![1_u8; 64]).unwrap();
+        fs::write(root.join("grande.bin"), vec![1_u8; 128]).unwrap();
+
+        let report = scan(
+            &context(),
+            &CleanupOptions {
+                root,
+                include_duplicates: false,
+                max_files: 100,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(report.files, 3);
+        assert!(
+            report
+                .categories
+                .iter()
+                .any(|category| category.name == "caches")
+        );
+        assert_eq!(report.top_files[0].size, 128);
+        assert!(report.duplicate_bytes == 0);
+    }
+
+    #[test]
+    fn dry_run_no_modifica_archivos() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("a.txt");
+        fs::write(&file, "contenido").unwrap();
+        let before = fs::read(&file).unwrap();
+
+        scan(&context(), &CleanupOptions::new(root, false)).unwrap();
+
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn dry_run_encuentra_duplicados_por_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("original.txt"), "mismo").unwrap();
+        fs::write(root.join("copia.txt"), "mismo").unwrap();
+
+        let report = scan(
+            &context(),
+            &CleanupOptions {
+                root,
+                include_duplicates: true,
+                max_files: 100,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(report.duplicates.len(), 1);
+        assert_eq!(report.duplicate_bytes, 5);
+        assert_eq!(report.duplicates[0].copies.len(), 1);
+    }
+}

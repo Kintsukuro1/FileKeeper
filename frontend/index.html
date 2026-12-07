@@ -25,6 +25,7 @@
     <nav aria-label="Secciones">
       <a href="#bandeja">Bandeja</a>
       <a href="#historial">Historial</a>
+      <a href="#limpieza">Limpieza</a>
       <a href="#configuracion">Configuración</a>
     </nav>
   </header>
@@ -56,6 +57,7 @@
           Incluir subcarpetas
         </label>
         <button id="plan-button" type="button" class="primary">Planificar</button>
+        <button id="plan-cancel" type="button" hidden>Cancelar planificación</button>
       </div>
       <p id="folders-note" class="muted" hidden></p>
 
@@ -151,6 +153,76 @@
         </div>
         <div class="actions">
           <button id="undo-button" type="button" class="danger">Deshacer</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="limpieza" aria-labelledby="limpieza-title">
+      <h2 id="limpieza-title">Limpieza</h2>
+      <p class="muted">
+        Dry-run: explica qué ocupa espacio y qué se puede recuperar. No borra nada.
+      </p>
+      <div class="field-grid field-grid-wide">
+        <div>
+          <label for="cleanup-root">Raíz a escanear</label>
+          <input id="cleanup-root" type="text" autocomplete="off" spellcheck="false" placeholder="Vacío: raíz vigilada">
+        </div>
+      </div>
+      <label class="check">
+        <input id="cleanup-duplicates" type="checkbox" checked>
+        Buscar duplicados exactos (hash)
+      </label>
+      <div class="actions">
+        <button id="cleanup-scan" type="button" class="primary">Escanear</button>
+        <button id="cleanup-cancel" type="button" hidden>Cancelar escaneo</button>
+      </div>
+      <p id="cleanup-status" class="status" role="status" aria-live="polite"></p>
+
+      <div id="cleanup-report" hidden>
+        <p id="cleanup-summary"></p>
+        <div class="table-wrapper" role="region" aria-labelledby="cleanup-caption" tabindex="0">
+          <table>
+            <caption id="cleanup-caption">Espacio por categoría</caption>
+            <thead>
+              <tr>
+                <th scope="col">Categoría</th>
+                <th scope="col">Archivos</th>
+                <th scope="col">Espacio</th>
+                <th scope="col">Riesgo</th>
+                <th scope="col">Qué implica</th>
+              </tr>
+            </thead>
+            <tbody id="cleanup-categories"></tbody>
+          </table>
+        </div>
+
+        <h3>Archivos más grandes</h3>
+        <div class="table-wrapper" role="region" aria-labelledby="cleanup-top-caption" tabindex="0">
+          <table>
+            <caption id="cleanup-top-caption">Top de archivos</caption>
+            <thead>
+              <tr>
+                <th scope="col">Archivo</th>
+                <th scope="col">Tamaño</th>
+              </tr>
+            </thead>
+            <tbody id="cleanup-top"></tbody>
+          </table>
+        </div>
+
+        <details id="cleanup-duplicates-details" hidden>
+          <summary id="cleanup-duplicates-summary"></summary>
+          <ul id="cleanup-duplicates-list"></ul>
+        </details>
+
+        <details id="cleanup-warnings-details" hidden>
+          <summary id="cleanup-warnings-summary"></summary>
+          <ul id="cleanup-warnings-list"></ul>
+        </details>
+
+        <div class="actions">
+          <button id="cleanup-export-json" type="button">Exportar JSON</button>
+          <button id="cleanup-export-md" type="button">Exportar Markdown</button>
         </div>
       </div>
     </section>

@@ -515,6 +515,120 @@ async fn review_marca_el_keeper_de_un_duplicado() {
 }
 
 #[tokio::test]
+async fn job_planifica_y_expone_el_resultado() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    fs::write(settings.downloads_root.join("factura.pdf"), "pdf").unwrap();
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/jobs/organize-plan",
+        Some(&token(&settings)),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let job_id = body["job_id"].as_str().unwrap().to_string();
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let (status, job) = send(
+            &app,
+            "GET",
+            &format!("/api/jobs/{job_id}"),
+            None,
+            None,
+            "127.0.0.1",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        if job["state"] == "done" {
+            assert_eq!(job["result"]["items"].as_array().unwrap().len(), 1);
+            break;
+        }
+        assert!(job["state"] != "failed", "{job}");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "el job no terminó: {job}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn job_cleanup_escanea_sin_modificar() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let scan_root = dir.path().join("Perfil");
+    fs::create_dir_all(scan_root.join("node_modules")).unwrap();
+    fs::write(scan_root.join("grande.bin"), vec![1_u8; 64]).unwrap();
+    fs::write(
+        scan_root.join("node_modules").join("dep.js"),
+        vec![1_u8; 16],
+    )
+    .unwrap();
+    let app = build_app(settings.clone()).unwrap();
+    let before = fs::read(scan_root.join("grande.bin")).unwrap();
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/jobs/cleanup-scan",
+        Some(&token(&settings)),
+        Some(json!({ "root": scan_root.to_string_lossy(), "include_duplicates": false })),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let job_id = body["job_id"].as_str().unwrap().to_string();
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let (_, job) = send(
+            &app,
+            "GET",
+            &format!("/api/jobs/{job_id}"),
+            None,
+            None,
+            "127.0.0.1",
+        )
+        .await;
+        if job["state"] == "done" {
+            assert_eq!(job["result"]["files"], 2);
+            assert!(
+                job["result"]["categories"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|category| category["name"] == "caches")
+            );
+            break;
+        }
+        assert!(job["state"] != "failed", "{job}");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "el escaneo no terminó: {job}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(fs::read(scan_root.join("grande.bin")).unwrap(), before);
+}
+
+#[tokio::test]
+async fn job_inexistente_da_404() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings).unwrap();
+
+    let (status, _) = send(&app, "GET", "/api/jobs/job-nope", None, None, "127.0.0.1").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn status_inicial_watcher_detenido() {
     let dir = tempfile::tempdir().unwrap();
     let settings = settings(dir.path());

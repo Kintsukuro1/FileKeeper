@@ -13,6 +13,7 @@ const watcherState = document.getElementById("watcher-state");
 const watcherDetail = document.getElementById("watcher-detail");
 const onboarding = document.getElementById("onboarding");
 const planButton = document.getElementById("plan-button");
+const planCancel = document.getElementById("plan-cancel");
 const planRecursive = document.getElementById("plan-recursive");
 const foldersNote = document.getElementById("folders-note");
 const confirmApply = document.getElementById("confirm-apply");
@@ -59,6 +60,23 @@ const rulesExample = document.getElementById("rules-example");
 const rulesCopy = document.getElementById("rules-copy");
 const rulesEditor = document.getElementById("rules-editor");
 const rulesSave = document.getElementById("rules-save");
+const cleanupRoot = document.getElementById("cleanup-root");
+const cleanupDuplicates = document.getElementById("cleanup-duplicates");
+const cleanupScan = document.getElementById("cleanup-scan");
+const cleanupCancel = document.getElementById("cleanup-cancel");
+const cleanupStatus = document.getElementById("cleanup-status");
+const cleanupReport = document.getElementById("cleanup-report");
+const cleanupSummary = document.getElementById("cleanup-summary");
+const cleanupCategories = document.getElementById("cleanup-categories");
+const cleanupTop = document.getElementById("cleanup-top");
+const cleanupDuplicatesDetails = document.getElementById("cleanup-duplicates-details");
+const cleanupDuplicatesSummary = document.getElementById("cleanup-duplicates-summary");
+const cleanupDuplicatesList = document.getElementById("cleanup-duplicates-list");
+const cleanupWarningsDetails = document.getElementById("cleanup-warnings-details");
+const cleanupWarningsSummary = document.getElementById("cleanup-warnings-summary");
+const cleanupWarningsList = document.getElementById("cleanup-warnings-list");
+const cleanupExportJson = document.getElementById("cleanup-export-json");
+const cleanupExportMd = document.getElementById("cleanup-export-md");
 
 const HISTORY_PAGE = 25;
 const PLAN_PREVIEW = 200;
@@ -223,6 +241,32 @@ async function busy(button, action) {
     showError(error);
   } finally {
     button.disabled = false;
+  }
+}
+
+function delay(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function waitForJob(jobId, label, setMessage = setStatus) {
+  for (;;) {
+    const job = await api("GET", `/api/jobs/${jobId}`);
+    if (job.state === "done") return job.result;
+    if (job.state === "cancelled") {
+      const error = new Error("cancelado");
+      error.cancelled = true;
+      throw error;
+    }
+    if (job.state === "failed") {
+      throw new Error(job.error ?? "El job falló.");
+    }
+    const progress = job.total
+      ? ` (${job.done}/${job.total})`
+      : job.done
+        ? ` (${job.done} archivos)`
+        : "";
+    setMessage(`${label}: ${job.phase}${progress}…`);
+    await delay(250);
   }
 }
 
@@ -468,6 +512,7 @@ function fillSettings(settings) {
   settingsEffective.textContent =
     `Efectivo: clasificados en ${settings.destination_root}; ` +
     `revisión en ${settings.review_root}.`;
+  if (!cleanupRoot.value) cleanupRoot.value = settings.downloads_root;
 }
 
 async function loadSettings() {
@@ -685,16 +730,208 @@ async function undoCurrent() {
   });
 }
 
+let cleanupJobId = null;
+let cleanupLastReport = null;
+
+function renderCleanup(report) {
+  cleanupLastReport = report;
+  cleanupReport.hidden = false;
+  cleanupSummary.textContent =
+    `${plural(report.files, "archivo", "archivos")}, ${formatBytes(report.bytes)}. ` +
+    `Duplicados recuperables: ${formatBytes(report.duplicate_bytes)}.`;
+
+  cleanupCategories.replaceChildren();
+  for (const category of report.categories) {
+    const row = document.createElement("tr");
+    const name = el("th", category.name);
+    name.scope = "row";
+    row.append(name);
+    row.append(el("td", String(category.files)));
+    row.append(el("td", formatBytes(category.bytes)));
+    row.append(el("td", category.risk));
+    row.append(el("td", category.explanation));
+    cleanupCategories.append(row);
+  }
+
+  cleanupTop.replaceChildren();
+  for (const file of report.top_files) {
+    const row = document.createElement("tr");
+    const path = document.createElement("th");
+    path.scope = "row";
+    path.append(pathCode(file.path));
+    row.append(path);
+    row.append(el("td", formatBytes(file.size)));
+    cleanupTop.append(row);
+  }
+
+  cleanupDuplicatesList.replaceChildren();
+  for (const group of report.duplicates) {
+    const item = document.createElement("li");
+    item.append(document.createTextNode(`${formatBytes(group.size)} · original: `));
+    item.append(pathCode(group.keeper));
+    item.append(document.createTextNode(` · ${plural(group.copies.length, "copia", "copias")}`));
+    cleanupDuplicatesList.append(item);
+  }
+  cleanupDuplicatesDetails.hidden = report.duplicates.length === 0;
+  cleanupDuplicatesSummary.textContent = plural(
+    report.duplicates.length,
+    "grupo de duplicados",
+    "grupos de duplicados",
+  );
+
+  cleanupWarningsList.replaceChildren();
+  for (const warning of report.warnings) {
+    cleanupWarningsList.append(el("li", warning));
+  }
+  cleanupWarningsDetails.hidden = report.warnings.length === 0;
+  cleanupWarningsSummary.textContent = plural(
+    report.warnings.length,
+    "aviso del escaneo",
+    "avisos del escaneo",
+  );
+}
+
+function downloadText(filename, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function cleanupMarkdown(report) {
+  const lines = [
+    `# Limpieza de ${report.root}`,
+    "",
+    `- Archivos: ${report.files}`,
+    `- Espacio: ${formatBytes(report.bytes)}`,
+    `- Duplicados recuperables: ${formatBytes(report.duplicate_bytes)}`,
+    "",
+    "## Categorías",
+    "",
+  ];
+  for (const category of report.categories) {
+    lines.push(
+      `- **${category.name}**: ${category.files} archivos, ${formatBytes(category.bytes)} (${category.risk}). ${category.explanation}`,
+    );
+  }
+  lines.push("", "## Archivos grandes", "");
+  for (const file of report.top_files) {
+    lines.push(`- \`${file.path}\` — ${formatBytes(file.size)}`);
+  }
+  if (report.warnings.length > 0) {
+    lines.push("", "## Avisos", "");
+    for (const warning of report.warnings) lines.push(`- ${warning}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+async function runCleanup() {
+  cleanupScan.disabled = true;
+  cleanupCancel.hidden = false;
+  cleanupStatus.textContent = "Iniciando escaneo…";
+  cleanupReport.hidden = true;
+  try {
+    const root = cleanupRoot.value.trim();
+    const job = await api(
+      "POST",
+      "/api/jobs/cleanup-scan",
+      {
+        root: root || null,
+        include_duplicates: cleanupDuplicates.checked,
+      },
+      true,
+    );
+    cleanupJobId = job.job_id;
+    const report = await waitForJob(
+      cleanupJobId,
+      "Escaneando",
+      (message) => {
+        cleanupStatus.textContent = message;
+      },
+    );
+    renderCleanup(report);
+    cleanupStatus.textContent = "Escaneo listo. No se modificó ningún archivo.";
+  } catch (error) {
+    if (error.cancelled) {
+      cleanupStatus.textContent = "Escaneo cancelado.";
+    } else {
+      cleanupStatus.textContent = "El escaneo no se completó.";
+      showError(error);
+    }
+  } finally {
+    cleanupJobId = null;
+    cleanupScan.disabled = false;
+    cleanupCancel.hidden = true;
+  }
+}
+
+cleanupScan.addEventListener("click", () => {
+  runCleanup();
+});
+
+cleanupCancel.addEventListener("click", () => {
+  if (!cleanupJobId) return;
+  busy(cleanupCancel, async () => {
+    await api("POST", `/api/jobs/${cleanupJobId}/cancel`, {}, true);
+    cleanupStatus.textContent = "Cancelando escaneo…";
+  });
+});
+
+cleanupExportJson.addEventListener("click", () => {
+  if (!cleanupLastReport) return;
+  downloadText(
+    "filekeeper-limpieza.json",
+    `${JSON.stringify(cleanupLastReport, null, 2)}\n`,
+    "application/json",
+  );
+});
+
+cleanupExportMd.addEventListener("click", () => {
+  if (!cleanupLastReport) return;
+  downloadText(
+    "filekeeper-limpieza.md",
+    cleanupMarkdown(cleanupLastReport),
+    "text/markdown",
+  );
+});
+
+let planJobId = null;
+
 planButton.addEventListener("click", () => {
   busy(planButton, async () => {
     setStatus("Planificando…");
-    const plan = await api(
+    const job = await api(
       "POST",
-      "/api/organize/plan",
+      "/api/jobs/organize-plan",
       { recursive: planRecursive.checked },
       true,
     );
-    renderPlan(plan);
+    planJobId = job.job_id;
+    planCancel.hidden = false;
+    try {
+      const plan = await waitForJob(planJobId, "Planificando");
+      renderPlan(plan);
+    } catch (error) {
+      if (error.cancelled) {
+        setStatus("Plan cancelado.");
+        return;
+      }
+      throw error;
+    } finally {
+      planJobId = null;
+      planCancel.hidden = true;
+    }
+  });
+});
+
+planCancel.addEventListener("click", () => {
+  if (!planJobId) return;
+  busy(planCancel, async () => {
+    await api("POST", `/api/jobs/${planJobId}/cancel`, {}, true);
+    setStatus("Cancelando planificación…");
   });
 });
 
