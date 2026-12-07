@@ -1,13 +1,13 @@
 # Verificación manual pendiente
 
 Estas comprobaciones requieren un entorno que no está disponible en la sesión de
-desarrollo: daemon Docker real, remoto/CI, una VM limpia y un lector de pantalla
-humano. Los comandos quedan listos para ejecutarlos.
+desarrollo: remoto/CI, una VM limpia y un lector de pantalla humano. Docker real
+ya se verificó localmente; los comandos de abajo permiten repetirlo.
 
-Estado local ya verificado: 190 tests Rust, 68 checks de UI headless,
+Estado local ya verificado: 191 tests Rust, 68 checks de UI headless,
 clippy/fmt, instalador local, extracción real ZIP/7z/RAR, headers de API, rutas
-largas, solo lectura, archivos bloqueados, placeholders de OneDrive y zoom
-200%.
+largas, solo lectura, archivos bloqueados, placeholders de OneDrive, zoom 200% y
+Docker Desktop 4.94.0 / engine 29.8.2.
 
 ## 1. CI en GitHub Actions
 
@@ -103,6 +103,11 @@ prueba en una VM limpia.
 
 ## 3. Docker con daemon real
 
+Verificado localmente el 2026-12-07 con Docker Desktop 4.94.0 / engine 29.8.2:
+el escaneo devolvió imágenes, contenedores, volúmenes locales y build cache, y
+mostró la advertencia de volúmenes. Las líneas siguientes quedan como
+re-verificación.
+
 Con Docker Desktop instalado:
 
 ```powershell
@@ -185,7 +190,7 @@ En el Historial, abrir la operación y comprobar:
 
 - [ ] CI verde.
 - [ ] Instalador probado en VM limpia.
-- [ ] Docker real probado.
+- [x] Docker real probado (Docker Desktop 4.94.0 / engine 29.8.2).
 - [ ] Narrator/NVDA probado.
 - [ ] Hash del artefacto actualizado en las notas de versión.
 - [ ] Release candidate publicada.

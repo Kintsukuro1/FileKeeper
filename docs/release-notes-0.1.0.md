@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-07
-- **Commit:** `712d21f04279f9e1ebd2dc258e0ea203de29d369`
+- **Commit:** `6c8306b77632af9f249e6fd25f569802870d0575`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 5.356.560 bytes
-- **SHA-256:** `80E8C4A876E1085DE50261B13D5E8F3B75A1DF17423A6E7107904B6E4A0D9C1E`
+- **Tamaño:** 5.359.223 bytes
+- **SHA-256:** `5DEE1F9FE299AD9E514D992C3962BF192C9F0A8CE7D16C25E40F413E8CE1B6D0`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -56,10 +56,11 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 190 tests: 116 lib + 50 API + 24 CLI |
+| `cargo test` | 191 tests: 117 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
+| Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |
 | Extracción real ZIP/7z/RAR | OK, con contenido clasificado y undo |
 | Headers de API | verificados contra el binario release |
@@ -67,7 +68,6 @@ los datos y las operaciones reversibles antes de una publicación.
 
 Pendiente de un entorno externo:
 
-- Docker con daemon real.
 - CI en GitHub Actions y instalador en VM limpia.
 - Recorrido manual con Narrator/NVDA.
 
@@ -84,8 +84,9 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
 - La cuarentena no se purga automáticamente. La purga definitiva es un comando
   explícito con `--confirm`.
 - No hay auto-update ni telemetría. Tampoco se sube contenido a la nube.
-- La integración Docker está implementada en modo lectura, pero esta build no se
-  probó contra un daemon real en la sesión de desarrollo.
+- La integración Docker está implementada en modo lectura y se verificó contra
+  Docker Desktop 4.94.0 / engine 29.8.2. La advertencia de volúmenes locales se
+  muestra cuando existen.
 
 ## Instalación
 
@@ -128,7 +129,7 @@ Ver [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) y
 
 - [ ] Ejecutar el workflow de CI en GitHub Actions.
 - [ ] Probar el instalador en una VM Windows limpia.
-- [ ] Repetir la prueba de Docker con Docker Desktop activo.
+- [x] Repetir la prueba de Docker con Docker Desktop activo.
 - [ ] Recorrer la UI con Narrator o NVDA.
 - [ ] Reemplazar el checksum si se regenera el instalador.
 - [ ] Publicar el artefacto y estas notas como release candidate.

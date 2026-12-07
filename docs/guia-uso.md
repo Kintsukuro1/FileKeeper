@@ -308,12 +308,11 @@ desde la bandeja o desde `http://127.0.0.1:8765` de nuevo.
 ## 12. Verificación y pendientes de esta versión
 
 Verificado localmente: tests Rust, UI headless, clippy/fmt, instalador, extracción
-real ZIP/7z/RAR, headers de la API, rutas largas, archivos de solo lectura y
-archivos bloqueados.
+real ZIP/7z/RAR, headers de la API, rutas largas, archivos de solo lectura,
+archivos bloqueados y Docker real.
 
 Pendiente de una máquina/entorno que no está en esta sesión:
 
-- Docker con daemon real.
 - CI en GitHub Actions y instalador en VM limpia.
 - Recorrido manual con Narrator/NVDA.
 

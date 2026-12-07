@@ -75,7 +75,8 @@ Verificado localmente:
 - [x] `cargo test`, clippy, fmt y UI E2E.
 - [x] Instalador compila, instala, responde `--version` y desinstala limpio.
 - [x] Extracción real ZIP/7z/RAR y clasificación del contenido.
-- [x] CSP, token, rutas largas, solo lectura y archivos bloqueados.
+- [x] CSP/token, rutas largas, solo lectura y archivos bloqueados.
+- [x] Docker real, volúmenes locales y advertencia de solo lectura.
 - [x] Guía de uso y notas de versión 0.1.0.
 
 Pendiente de entorno externo (comandos en
@@ -83,7 +84,6 @@ Pendiente de entorno externo (comandos en
 
 - [ ] CI en GitHub Actions.
 - [ ] Instalador en VM Windows limpia.
-- [ ] Docker con daemon real.
 - [ ] Recorrido manual con Narrator/NVDA.
 
 ## Port a Rust (completo)
