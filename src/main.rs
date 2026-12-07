@@ -13,6 +13,7 @@ use filekeeper::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, scan};
 use filekeeper::core::journal;
 use filekeeper::core::rules::{Rules, classify, load_rules};
 use filekeeper::core::safe_ops::{apply_plan, undo_operation};
+use filekeeper::modules::cleanup::quarantine;
 use filekeeper::modules::downloads::organize::{
     OrganizeConfig, OrganizePlan, keeper_map, plan_organize,
 };
@@ -65,6 +66,14 @@ enum Command {
         /// Archivo de salida. Default: data/backups/filekeeper-<fecha>.db
         #[arg(long)]
         output: Option<PathBuf>,
+    },
+    /// Borra definitivamente archivos de cuarentena más viejos que N días.
+    QuarantinePurge {
+        #[arg(long, default_value_t = 30)]
+        days: u64,
+        /// Obligatorio para confirmar el borrado definitivo.
+        #[arg(long)]
+        confirm: bool,
     },
     /// Sirve la API local y la UI.
     Serve {
@@ -119,6 +128,7 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
         } => organize(path, root, recursive, no_recursive, skip_destination, apply),
         Command::Undo { operation_id, root } => undo(operation_id, root),
         Command::Backup { output } => backup(output),
+        Command::QuarantinePurge { days, confirm } => quarantine_purge(days, confirm),
         Command::Serve { port } => serve(port),
         Command::Start { port, tray } => start(port, tray),
         Command::Watch {
@@ -277,6 +287,23 @@ fn backup(output: Option<PathBuf>) -> Result<u8, Box<dyn Error>> {
     });
     journal::backup(&conn, &destination)?;
     println!("Backup en {}", destination.display());
+    Ok(0)
+}
+
+fn quarantine_purge(days: u64, confirm: bool) -> Result<u8, Box<dyn Error>> {
+    if !confirm {
+        eprintln!("Negado: agregá --confirm para borrar definitivamente la cuarentena.");
+        return Ok(1);
+    }
+    let settings = Settings::from_env();
+    let report = quarantine::purge(&settings.data_dir.join("quarantine"), days)
+        .map_err(std::io::Error::other)?;
+    println!(
+        "Cuarentena: {} archivos, {}, {} lotes eliminados",
+        report.files,
+        format_bytes(report.bytes),
+        report.batches
+    );
     Ok(0)
 }
 

@@ -35,9 +35,9 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Detección de duplicados.
 - [x] Top de archivos grandes.
 - [x] Cachés de desarrollo.
-- [ ] Cachés de navegadores.
+- [x] Cachés de navegadores.
 - [ ] Integración con Docker (solo lectura).
-- [x] Cuarentena y undo (retención automática pendiente).
+- [x] Cuarentena y undo (purga CLI por retención).
 - [ ] Tests de seguridad: links, permisos, rutas largas.
 
 ## Fase 3 — UI
@@ -46,7 +46,7 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Pantalla Bandeja: plan, confirmación, cola de revisión.
 - [x] Revisión accionable (mover a Clasificado, copiar ruta) y subcarpetas opcionales.
 - [x] Pantalla Configuración: raíz, modo recursivo y reglas de ejemplo.
-- [x] Pantalla Limpieza: escaneo, categorías y dry-run (cuarentena/borrado pendiente).
+- [x] Pantalla Limpieza: escaneo, categorías, dry-run y cuarentena (purga por CLI).
 - [x] Pantalla Historial: operaciones, detalle por archivo y undo.
 - [x] Historial paginado, vista previa de lotes grandes y errores por archivo.
 - [x] Token local para la API (escritura autenticada; la UI lo recibe en la página).
@@ -57,6 +57,8 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 
 - [x] Script de arranque para Windows (`scripts/dev.ps1`).
 - [x] Arranque conjunto de API y watcher (`filekeeper start`).
+- [x] Icono de bandeja, pausa/reanudación y autoarranque opcional.
+- [x] Script de instalador Inno Setup.
 - [x] Backup de la base SQLite.
 - [x] Ejecutable único (`cargo build --release`).
 - [ ] Documentación de uso (más allá del README).

@@ -3,6 +3,8 @@
 //! Este módulo solo lee. El dry-run calcula espacio recuperable, duplicados y
 //! riesgos; mover a cuarentena será otro módulo/operación.
 
+pub mod quarantine;
+
 use std::collections::HashMap;
 use std::env;
 use std::fs;
@@ -149,6 +151,10 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
                 "caches" => (
                     "cuidado",
                     "Cachés de desarrollo; se regeneran, pero cuestan tiempo y datos.",
+                ),
+                "caches_navegador" => (
+                    "cuidado",
+                    "Caché de navegador; no borra contraseñas, pero puede cerrar sesiones y recargar sitios.",
                 ),
                 _ => ("cuidado", "Revisar antes de borrar."),
             };
@@ -298,6 +304,14 @@ fn walk(
                 context.set_progress(accumulator.files, None);
                 continue;
             }
+            if is_browser_cache(&path) {
+                let (files, bytes) = directory_size(context, &path, max_files, accumulator)?;
+                add_category(accumulator, "caches_navegador", files, bytes);
+                accumulator.files = accumulator.files.saturating_add(files);
+                accumulator.bytes = accumulator.bytes.saturating_add(bytes);
+                context.set_progress(accumulator.files, None);
+                continue;
+            }
             walk(
                 context,
                 &path,
@@ -408,6 +422,13 @@ fn add_category(accumulator: &mut Accumulator, name: &'static str, files: u64, b
     entry.bytes = entry.bytes.saturating_add(bytes);
 }
 
+fn is_browser_cache(path: &Path) -> bool {
+    let text = path.to_string_lossy().to_lowercase();
+    (text.contains("\\google\\chrome\\user data\\") && text.contains("\\cache"))
+        || (text.contains("\\microsoft\\edge\\user data\\") && text.contains("\\cache"))
+        || (text.contains("\\mozilla\\firefox\\profiles\\") && text.contains("\\cache"))
+}
+
 fn temp_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(value) = env::var("TEMP") {
@@ -514,5 +535,30 @@ mod tests {
         assert_eq!(report.duplicates.len(), 1);
         assert_eq!(report.duplicate_bytes, 5);
         assert_eq!(report.duplicates[0].copies.len(), 1);
+    }
+
+    #[test]
+    fn reconoce_cache_de_navegador() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let cache = root
+            .join("AppData")
+            .join("Local")
+            .join("Google")
+            .join("Chrome")
+            .join("User Data")
+            .join("Default")
+            .join("Cache");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("data.bin"), vec![1_u8; 32]).unwrap();
+
+        let report = scan(&context(), &CleanupOptions::new(root, false)).unwrap();
+
+        assert!(
+            report
+                .categories
+                .iter()
+                .any(|category| category.name == "caches_navegador")
+        );
     }
 }

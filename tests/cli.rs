@@ -299,6 +299,33 @@ fn backup_crea_una_copia_de_la_base() {
 }
 
 #[test]
+fn quarantine_purge_requiere_confirmacion_y_borra_solo_viejo() {
+    let env = Env::new();
+    let batch = env.data.join("quarantine").join("batch-1");
+    fs::create_dir_all(&batch).unwrap();
+    let old = batch.join("viejo.bin");
+    let new = batch.join("nuevo.bin");
+    fs::write(&old, vec![1_u8; 16]).unwrap();
+    fs::write(&new, vec![2_u8; 8]).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&old).unwrap();
+    file.set_times(
+        fs::FileTimes::new()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(40 * 86_400)),
+    )
+    .unwrap();
+
+    let denied = env.run(&["quarantine-purge"]);
+    assert!(!denied.status.success());
+    assert!(combined(&denied).contains("--confirm"));
+    assert!(old.exists());
+
+    let output = env.run(&["quarantine-purge", "--confirm"]);
+    assert!(output.status.success(), "{}", combined(&output));
+    assert!(!old.exists());
+    assert!(new.exists());
+}
+
+#[test]
 fn watch_once_con_estabilidad_cero_mueve() {
     let env = Env::new();
     let pdf = env.bind("factura.pdf", "pdf");

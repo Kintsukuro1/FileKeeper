@@ -205,6 +205,19 @@ pub fn classify(path: &Path, rules: &Rules) -> Classification {
         .map(|(category, _)| category.clone())
         .unwrap_or_else(|| "otros".to_string());
 
+    let mut reason = if extension.is_empty() {
+        "extensión (sin extensión)".to_string()
+    } else {
+        format!("extensión {extension}")
+    };
+    let mut category = category;
+    if category == "otros" {
+        if let Some((detected, mime)) = inferred_category(path, rules) {
+            category = detected.to_string();
+            reason = format!("MIME {mime}");
+        }
+    }
+
     let mut flags = Vec::new();
     if rules.executables.iter().any(|item| item == &extension) {
         flags.push(Flag::Executable);
@@ -225,11 +238,6 @@ pub fn classify(path: &Path, rules: &Rules) -> Classification {
         flags.push(Flag::Macro);
     }
 
-    let mut reason = if extension.is_empty() {
-        "extensión (sin extensión)".to_string()
-    } else {
-        format!("extensión {extension}")
-    };
     if !flags.is_empty() {
         let names: Vec<&str> = flags.iter().map(|flag| flag.as_str()).collect();
         reason.push_str("; marcas: ");
@@ -241,6 +249,46 @@ pub fn classify(path: &Path, rules: &Rules) -> Classification {
         reason,
         flags,
     }
+}
+
+/// Fallback por contenido cuando la extensión no permite clasificar.
+fn inferred_category(path: &Path, rules: &Rules) -> Option<(&'static str, String)> {
+    let kind = infer::get_from_path(path).ok().flatten()?;
+    let mime = kind.mime_type();
+    let category = if mime == "application/pdf"
+        || mime.starts_with("text/")
+        || mime.contains("word")
+        || mime.contains("excel")
+        || mime.contains("powerpoint")
+        || mime.contains("opendocument")
+    {
+        "documentos"
+    } else if mime.starts_with("image/") {
+        "imagenes"
+    } else if mime.starts_with("video/") {
+        "video"
+    } else if mime.starts_with("audio/") {
+        "audio"
+    } else if mime.contains("zip")
+        || mime.contains("7z")
+        || mime.contains("rar")
+        || mime.contains("tar")
+        || mime.contains("gzip")
+    {
+        "comprimidos"
+    } else if mime.contains("executable") || mime.contains("msdownload") {
+        "ejecutables"
+    } else if mime.starts_with("font/") {
+        "fuentes"
+    } else if mime.contains("iso9660") {
+        "discos"
+    } else {
+        return None;
+    };
+    rules
+        .categories
+        .contains_key(category)
+        .then(|| (category, mime.to_string()))
 }
 
 /// Sufijos en minúsculas, ignorando el punto inicial de archivos ocultos.
@@ -399,6 +447,19 @@ mod tests {
 
         assert_eq!(macro_doc.category, "documentos");
         assert_eq!(macro_doc.flags, vec![Flag::Macro]);
+    }
+
+    #[test]
+    fn clasifica_por_mime_cuando_la_extension_no_alcanza() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archivo.bin");
+        std::fs::write(&path, b"%PDF-1.7\ncontenido").unwrap();
+        let rules = default_rules();
+
+        let classification = classify(&path, &rules);
+
+        assert_eq!(classification.category, "documentos");
+        assert!(classification.reason.contains("MIME"));
     }
 
     #[test]

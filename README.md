@@ -34,13 +34,16 @@ Implementación en Rust (un solo crate; sin Python ni Node):
   reglas editables desde la UI con validación y backup.
 - Journal con versión de esquema, backup consistente y log local rotativo.
 - Limpieza dry-run: categorías, top de archivos, duplicados por hash, reporte
-  JSON/Markdown, progreso y cancelación por jobs.
-- Cuarentena reversible para los ítems elegidos, con undo desde el historial y
-  protección de la última copia de un duplicado.
+  JSON/Markdown, progreso y cancelación por jobs; incluye cachés de navegador.
+- Cuarentena reversible para los ítems elegidos, con undo desde el historial,
+  protección de la última copia y purga explícita por retención.
+- MIME por contenido como fallback cuando la extensión no alcanza.
 - Watcher con heartbeat y pausa/reanudación compartida.
+- Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
+  Setup con autoarranque opcional.
 
-148 tests Rust, 62 checks de UI headless, `cargo clippy -D warnings` y
-`cargo fmt --check` limpios.
+153 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
+`cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza ya tiene escaneo dry-run y reporte. Todavía no hay borrado ni
 cuarentena: lo que no se clasifica va a `Revisar/`.
@@ -71,6 +74,13 @@ Backup consistente de la base:
 ```powershell
 .\target\release\filekeeper.exe backup
 # o: .\target\release\filekeeper.exe backup --output D:\backup\filekeeper.db
+```
+
+Purga explícita de cuarentena (borra definitivamente solo lo que supere la
+retención):
+
+```powershell
+.\target\release\filekeeper.exe quarantine-purge --days 30 --confirm
 ```
 
 También se pueden separar las piezas, por ejemplo para depurar:

@@ -459,6 +459,22 @@ async function main() {
     await waitFor("reglas restauradas", async () => (await state()).status.includes("Reglas guardadas"), 20000);
     check("reglas originales restauradas", fs.readFileSync(rulesPath, "utf8").includes(".pdf"));
 
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await cdp.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: "light" }],
+    });
+    await navigate();
+    const overflow = await evaluate(
+      "document.documentElement.scrollWidth - window.innerWidth",
+    );
+    check("sin overflow horizontal en 390px", overflow <= 2);
+    await screenshot("09-mobile-claro.png");
+
     fs.mkdirSync(path.join(nextRoot, "node_modules"), { recursive: true });
     fs.writeFileSync(path.join(nextRoot, "node_modules", "dependencia.js"), "cache");
     await evaluate(`(() => {
