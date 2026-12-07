@@ -9,6 +9,9 @@ clasifica y, si hay una operación, la valida y la registra.
 Eso permite compartir todo lo delicado: allowlist de raíces, política de no
 sobrescribir, journal y vuelta atrás. Los módulos solo agregan reglas de negocio.
 
+Implementación: Python de referencia en `backend/`; el port a Rust vive en
+`src/` (crate `filekeeper`) y se lleva el mismo diseño.
+
 ## 2. Componentes
 
 | Componente | Responsabilidad | Estado |

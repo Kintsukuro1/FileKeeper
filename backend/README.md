@@ -1,5 +1,8 @@
 # Backend
 
+Implementación de referencia en Python. El port a Rust vive en `../src/` y
+`Cargo.toml`; este backend se retira cuando alcance paridad.
+
 FastAPI + SQLite. Python 3.13 vía `uv`.
 
 ```powershell

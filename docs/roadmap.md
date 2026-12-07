@@ -53,6 +53,21 @@
 - [ ] Documentación de uso.
 - [ ] Prueba de restauración y desinstalación limpia.
 
+## Port a Rust (en curso)
+
+La app se migra a Rust (`Cargo.toml` + `src/`) para distribuir un solo `.exe` y
+usar APIs nativas de Windows. El Python de `backend/` queda como referencia y
+spec ejecutable hasta paridad; no se toca mientras tanto.
+
+- [x] Crate base, inventario, reglas YAML, hashing y duplicados.
+- [x] CLI `scan`.
+- [ ] Journal y `safe_ops` (plan/apply/undo).
+- [ ] CLI `organize` con dry-run y `undo`.
+- [ ] API local con token y endpoints de lectura/escritura.
+- [ ] Watcher con índice de hashes en memoria.
+- [ ] UI.
+- [ ] Retirar `backend/` Python.
+
 ## Regla de avance
 
 No se pasa a la fase siguiente sin tests de la anterior y sin probar el caso

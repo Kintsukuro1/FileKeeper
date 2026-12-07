@@ -23,3 +23,7 @@ frontend/.vite/
 # Windows
 Thumbs.db
 Desktop.ini
+
+# Rust
+/target/
+

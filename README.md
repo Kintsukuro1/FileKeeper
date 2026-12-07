@@ -14,6 +14,20 @@ Comparten inventario de archivos, reglas, journal de operaciones, capa de
 operaciones seguras y la misma UI. Separarlas duplicaría la mitad del código y
 crearía dos formas distintas de decidir qué se mueve o se borra.
 
+## Port a Rust (en curso)
+
+La app se está migrando a Rust para tener un único ejecutable y APIs nativas de
+Windows. `backend/` (Python) queda como implementación de referencia y spec
+ejecutable hasta que el port alcance paridad; el código nuevo vive en `src/`.
+
+```powershell
+cargo test
+cargo run -- scan C:\Users\Felipe\Downloads
+```
+
+Hoy el crate cubre inventario, reglas YAML, hashing, duplicados y el comando
+`scan`. El detalle de los pasos está en `docs/roadmap.md`.
+
 ## Estado
 
 Esqueleto inicial. Hoy solo hay:
