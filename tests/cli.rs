@@ -281,6 +281,24 @@ fn undo_inexistente_falla() {
 }
 
 #[test]
+fn backup_crea_una_copia_de_la_base() {
+    let env = Env::new();
+    env.bind("factura.pdf", "pdf");
+    let apply = env.run(&["organize", "--apply"]);
+    assert!(apply.status.success(), "{}", combined(&apply));
+
+    let output = env.run(&["backup"]);
+    assert!(output.status.success(), "{}", combined(&output));
+    assert!(env.data.join("backups").is_dir());
+    let backup = fs::read_dir(env.data.join("backups"))
+        .unwrap()
+        .flatten()
+        .find(|entry| entry.path().extension().is_some_and(|ext| ext == "db"))
+        .expect("backup .db");
+    assert!(backup.metadata().unwrap().len() > 0);
+}
+
+#[test]
 fn watch_once_con_estabilidad_cero_mueve() {
     let env = Env::new();
     let pdf = env.bind("factura.pdf", "pdf");

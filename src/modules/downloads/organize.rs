@@ -10,7 +10,7 @@ use std::time::UNIX_EPOCH;
 
 use chrono::{Datelike, Utc};
 
-use crate::config::Settings;
+use crate::config::{Policy, Settings};
 use crate::core::duplicates::{DuplicateScan, HashCache, find_duplicates, find_duplicates_cached};
 use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, is_link_like, scan};
 use crate::core::rules::{Flag, Rules, classify, load_rules};
@@ -44,6 +44,9 @@ pub struct OrganizeConfig {
     pub rules: Rules,
     pub rules_error: Option<String>,
     pub recursive: bool,
+    pub stable_seconds: u64,
+    pub duplicate_policy: Policy,
+    pub suspicious_policy: Policy,
 }
 
 impl OrganizeConfig {
@@ -74,6 +77,9 @@ impl OrganizeConfig {
             rules,
             rules_error,
             recursive: settings.recursive,
+            stable_seconds: settings.stable_seconds,
+            duplicate_policy: settings.duplicate_policy,
+            suspicious_policy: settings.suspicious_policy,
         }
     }
 
@@ -108,6 +114,7 @@ pub struct Decision {
     pub flags: Vec<Flag>,
     pub reason: String,
     pub duplicate: bool,
+    pub keep: bool,
     pub sha256: Option<String>,
 }
 
@@ -158,6 +165,7 @@ pub fn decide(
             flags: Vec::new(),
             reason: format!("no se pudo leer: {error}"),
             duplicate,
+            keep: false,
             sha256,
         };
     }
@@ -171,7 +179,11 @@ pub fn decide(
             .any(|name| name == flag.as_str())
     });
 
-    let destination = if suspicious {
+    let keep = (suspicious && config.suspicious_policy == Policy::Keep)
+        || (!suspicious && duplicate && config.duplicate_policy == Policy::Keep);
+    let destination = if keep {
+        entry.path.clone()
+    } else if suspicious {
         config.review_root.join("Sospechosos").join(name)
     } else if duplicate {
         config.review_root.join("Duplicados").join(name)
@@ -190,6 +202,7 @@ pub fn decide(
         flags: classification.flags,
         reason: classification.reason,
         duplicate,
+        keep,
         sha256,
     }
 }
@@ -250,6 +263,7 @@ pub fn plan_organize(
 
     let requests: Vec<MoveRequest> = decisions
         .iter()
+        .filter(|decision| !decision.keep)
         .map(|decision| MoveRequest {
             source: decision.entry.path.clone(),
             destination: decision.destination.clone(),
@@ -460,6 +474,9 @@ mod tests {
             review_root: None,
             rules_path: dir.join("rules.yaml"),
             recursive: false,
+            stable_seconds: 3,
+            duplicate_policy: Default::default(),
+            suspicious_policy: Default::default(),
             settings_path: dir.join("settings.json"),
         }
     }
@@ -589,6 +606,35 @@ mod tests {
         );
         assert!(decision.duplicate);
         assert_eq!(decision.sha256.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn policy_keep_deja_el_duplicado_en_su_lugar() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config(dir.path());
+        config.duplicate_policy = Policy::Keep;
+        let duplicate = config.watch_root.join("copia.txt");
+        fs::write(&duplicate, "x").unwrap();
+
+        let decision = decide(&entry_for(&duplicate), &config, true, Some("abc".into()));
+
+        assert!(decision.duplicate);
+        assert!(decision.keep);
+        assert_eq!(decision.destination, duplicate);
+    }
+
+    #[test]
+    fn policy_keep_deja_el_sospechoso_en_su_lugar() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = config(dir.path());
+        config.suspicious_policy = Policy::Keep;
+        let suspicious = config.watch_root.join("factura.pdf.exe");
+        fs::write(&suspicious, "x").unwrap();
+
+        let decision = decide(&entry_for(&suspicious), &config, false, None);
+
+        assert!(decision.keep);
+        assert_eq!(decision.destination, suspicious);
     }
 
     #[test]

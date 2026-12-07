@@ -24,13 +24,17 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - `safe_ops` con plan, apply y undo; nunca sobrescribe y verifica las copias
   entre volúmenes.
 - Journal SQLite con reconciliación al arrancar.
-- CLI `scan`, `organize` (dry-run por defecto), `undo`, `watch` y `start`.
+- CLI `scan`, `organize` (dry-run por defecto), `undo`, `backup`, `watch` y `start`.
 - API local con token y UI en HTML/JS servida por la misma API.
 - Watcher por polling con estabilidad, lock de instancia y reintentos acotados.
 - `start` corre la API y el watcher en un solo proceso; la UI muestra su estado
   y se refresca cuando hay movimientos.
+- Configuración persistida de raíz, destino, revisión, estabilidad y políticas;
+  reglas editables desde la UI con validación y backup.
+- Journal con versión de esquema, backup consistente y log local rotativo.
 
-125 tests, `cargo clippy -D warnings` y `cargo fmt --check` limpios.
+135 tests Rust, 50 checks de UI headless, `cargo clippy -D warnings` y
+`cargo fmt --check` limpios.
 
 La Limpieza (idea 29) todavía no está implementada. No hay borrado: lo que no se
 clasifica va a `Revisar/`.
@@ -50,6 +54,13 @@ cargo build --release
 
 `start` abre la UI en `http://127.0.0.1:8765` y deja el watcher activo en el
 mismo proceso. El token local está en `data/token`.
+
+Backup consistente de la base:
+
+```powershell
+.\target\release\filekeeper.exe backup
+# o: .\target\release\filekeeper.exe backup --output D:\backup\filekeeper.db
+```
 
 También se pueden separar las piezas, por ejemplo para depurar:
 
@@ -76,6 +87,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 .\scripts\dev.ps1
+.\scripts\ui-e2e.ps1          # Edge headless: Bandeja, reglas, settings, watcher
 ```
 
 ## Estructura

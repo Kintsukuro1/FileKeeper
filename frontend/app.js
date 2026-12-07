@@ -28,6 +28,9 @@ const problemsList = document.getElementById("problems-list");
 const skippedDetails = document.getElementById("skipped-details");
 const skippedSummary = document.getElementById("skipped-summary");
 const skippedList = document.getElementById("skipped-list");
+const keptDetails = document.getElementById("kept-details");
+const keptSummary = document.getElementById("kept-summary");
+const keptList = document.getElementById("kept-list");
 const reviewSummary = document.getElementById("review-summary");
 const reviewList = document.getElementById("review-list");
 const historyWrapper = document.getElementById("history-wrapper");
@@ -42,12 +45,20 @@ const undoButton = document.getElementById("undo-button");
 const settingsForm = document.getElementById("settings-form");
 const settingsSave = document.getElementById("settings-save");
 const rootInput = document.getElementById("root-input");
+const destinationInput = document.getElementById("destination-input");
+const reviewInput = document.getElementById("review-input");
+const stableInput = document.getElementById("stable-input");
+const duplicatePolicy = document.getElementById("duplicate-policy");
+const suspiciousPolicy = document.getElementById("suspicious-policy");
 const recursiveInput = document.getElementById("recursive-input");
 const settingsNote = document.getElementById("settings-note");
+const settingsEffective = document.getElementById("settings-effective");
 const rulesPath = document.getElementById("rules-path");
 const rulesError = document.getElementById("rules-error");
 const rulesExample = document.getElementById("rules-example");
 const rulesCopy = document.getElementById("rules-copy");
+const rulesEditor = document.getElementById("rules-editor");
+const rulesSave = document.getElementById("rules-save");
 
 const HISTORY_PAGE = 25;
 const PLAN_PREVIEW = 200;
@@ -319,6 +330,25 @@ function renderPlan(plan) {
     "archivos omitidos",
   );
 
+  const kept = plan.kept ?? [];
+  keptList.replaceChildren();
+  for (const file of kept) {
+    const item = document.createElement("li");
+    item.append(pathCode(file.source));
+    item.append(
+      document.createTextNode(
+        `: se deja en su lugar (${file.reason}${file.duplicate ? "; duplicado" : ""})`,
+      ),
+    );
+    keptList.append(item);
+  }
+  keptDetails.hidden = kept.length === 0;
+  keptSummary.textContent = plural(
+    kept.length,
+    "archivo se deja en su lugar por política",
+    "archivos se dejan en su lugar por política",
+  );
+
   if (plan.folders_skipped > 0) {
     const folders = plural(plan.folders_skipped, "subcarpeta", "subcarpetas");
     const processed =
@@ -334,6 +364,14 @@ function renderPlan(plan) {
     confirmation.hidden = true;
     if (plan.problems.length > 0) {
       setStatus("No hay movimientos posibles; revisá los problemas del plan.");
+    } else if (kept.length > 0) {
+      setStatus(
+        `${plural(
+          kept.length,
+          "archivo se deja en su lugar",
+          "archivos se dejan en su lugar",
+        )} por la política configurada.`,
+      );
     } else if (plan.folders_skipped > 0) {
       setStatus(
         plan.folders_skipped === 1
@@ -362,16 +400,27 @@ function renderPlan(plan) {
     const folders = plural(plan.folders_skipped, "subcarpeta", "subcarpetas");
     summary += ` ${folders} ${plan.folders_skipped === 1 ? "queda" : "quedan"} fuera.`;
   }
+  if (kept.length > 0) {
+    summary += ` ${plural(
+      kept.length,
+      "archivo se deja en su lugar",
+      "archivos se dejan en su lugar",
+    )}.`;
+  }
   confirmSummary.textContent = `${summary} Revisá el plan antes de confirmar.`;
   confirmation.hidden = false;
   confirmTitle.focus();
 
+  const keptStatus =
+    kept.length > 0
+      ? ` ${plural(kept.length, "archivo se deja en su lugar", "archivos se dejan en su lugar")}.`
+      : "";
   setStatus(
     plan.problems.length > 0
       ? `Plan listo con ${plural(plan.problems.length, "problema", "problemas")}: ${
           plan.items.length === 1 ? "se moverá" : "se moverán"
-        } ${files}.`
-      : `Plan listo: ${files}, ${formatBytes(plan.total_bytes)}.`,
+        } ${files}.${keptStatus}`
+      : `Plan listo: ${files}, ${formatBytes(plan.total_bytes)}.${keptStatus}`,
   );
 }
 
@@ -385,22 +434,51 @@ function clearPlan() {
   problemsList.replaceChildren();
   skippedDetails.hidden = true;
   skippedList.replaceChildren();
+  keptDetails.hidden = true;
+  keptList.replaceChildren();
   foldersNote.hidden = true;
 }
 
-async function loadSettings() {
-  const settings = await api("GET", "/api/settings");
+function fillSettings(settings) {
   document.getElementById("watch-root").textContent = settings.downloads_root;
   rootInput.value = settings.downloads_root;
+  destinationInput.value = settings.destination_root ?? "";
+  reviewInput.value = settings.review_root ?? "";
+  stableInput.value = settings.stable_seconds ?? 3;
+  duplicatePolicy.value = settings.duplicate_policy ?? "review";
+  suspiciousPolicy.value = settings.suspicious_policy ?? "review";
   recursiveInput.checked = Boolean(settings.recursive);
   planRecursive.checked = Boolean(settings.recursive);
+
+  const locked = settings.env_locked ?? {};
+  for (const [input, key] of [
+    [rootInput, "downloads_root"],
+    [destinationInput, "destination_root"],
+    [reviewInput, "review_root"],
+    [stableInput, "stable_seconds"],
+    [duplicatePolicy, "duplicate_policy"],
+    [suspiciousPolicy, "suspicious_policy"],
+    [recursiveInput, "recursive"],
+  ]) {
+    input.disabled = Boolean(locked[key]);
+    input.title = locked[key] ? "Fijado por una variable de entorno" : "";
+  }
+
   settingsNote.textContent = `Datos y token: ${settings.data_dir}`;
+  settingsEffective.textContent =
+    `Efectivo: clasificados en ${settings.destination_root}; ` +
+    `revisión en ${settings.review_root}.`;
+}
+
+async function loadSettings() {
+  fillSettings(await api("GET", "/api/settings"));
 }
 
 async function loadRules() {
   const rules = await api("GET", "/api/rules");
   rulesPath.textContent = rules.path;
   rulesExample.textContent = rules.example ?? "";
+  rulesEditor.value = rules.yaml ?? rules.example ?? "";
   if (rules.error) {
     rulesError.textContent = `Reglas inválidas; se usan los defaults: ${rules.error}`;
     rulesError.hidden = false;
@@ -442,6 +520,25 @@ async function refreshReview() {
     path.className = "review-path";
     item.append(path);
     item.append(el("span", `${formatBytes(file.size)} · movido por reglas`));
+    if (file.kind === "duplicado") {
+      const warning = el("span", "Duplicado: revisá el keeper antes de aceptar.");
+      warning.className = "review-warning";
+      item.append(warning);
+      if (file.keeper) {
+        const keeper = document.createElement("span");
+        keeper.append(document.createTextNode("Original: "));
+        keeper.append(pathCode(file.keeper));
+        item.append(keeper);
+      }
+    } else if (file.kind === "sospechoso") {
+      const warning = el("span", "Marcado como sospechoso por reglas.");
+      warning.className = "review-warning";
+      item.append(warning);
+    } else if (file.kind === "error") {
+      const warning = el("span", "No se pudo leer o mover en el primer intento.");
+      warning.className = "review-warning";
+      item.append(warning);
+    }
 
     const actions = document.createElement("div");
     actions.className = "actions";
@@ -658,14 +755,16 @@ settingsForm.addEventListener("submit", (event) => {
       "/api/settings",
       {
         downloads_root: rootInput.value.trim(),
+        destination_root: destinationInput.value.trim() || null,
+        review_root: reviewInput.value.trim() || null,
         recursive: recursiveInput.checked,
+        stable_seconds: Number(stableInput.value),
+        duplicate_policy: duplicatePolicy.value,
+        suspicious_policy: suspiciousPolicy.value,
       },
       true,
     );
-    document.getElementById("watch-root").textContent = saved.downloads_root;
-    rootInput.value = saved.downloads_root;
-    recursiveInput.checked = Boolean(saved.recursive);
-    planRecursive.checked = Boolean(saved.recursive);
+    fillSettings(saved);
     clearPlan();
     setStatus("Configuración guardada.");
     await Promise.allSettled([refreshReview(), refreshStatus()]);
@@ -678,6 +777,15 @@ rulesCopy.addEventListener("click", () => {
     return;
   }
   copyText(rulesExample.textContent, "Ejemplo de reglas copiado.");
+});
+
+rulesSave.addEventListener("click", () => {
+  busy(rulesSave, async () => {
+    await api("PUT", "/api/rules", { yaml: rulesEditor.value }, true);
+    clearPlan();
+    setStatus("Reglas guardadas.");
+    await loadRules();
+  });
 });
 
 async function load() {

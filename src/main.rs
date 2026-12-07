@@ -60,6 +60,12 @@ enum Command {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+    /// Copia consistente de la base SQLite.
+    Backup {
+        /// Archivo de salida. Default: data/backups/filekeeper-<fecha>.db
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Sirve la API local y la UI.
     Serve {
         #[arg(long, default_value_t = 8765)]
@@ -75,9 +81,9 @@ enum Command {
         /// Una sola pasada (útil para probar).
         #[arg(long)]
         once: bool,
-        /// Segundos que el tamaño debe quedarse quieto.
-        #[arg(long, default_value_t = 3)]
-        stable_seconds: u64,
+        /// Segundos que el tamaño debe quedarse quieto (default: settings).
+        #[arg(long)]
+        stable_seconds: Option<u64>,
         /// Segundos entre pasadas.
         #[arg(long, default_value_t = 2)]
         tick_seconds: u64,
@@ -109,6 +115,7 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
             apply,
         } => organize(path, root, recursive, no_recursive, skip_destination, apply),
         Command::Undo { operation_id, root } => undo(operation_id, root),
+        Command::Backup { output } => backup(output),
         Command::Serve { port } => serve(port),
         Command::Start { port } => start(port),
         Command::Watch {
@@ -256,6 +263,20 @@ fn undo(operation_id: i64, root: Option<PathBuf>) -> Result<u8, Box<dyn Error>> 
     }
 }
 
+fn backup(output: Option<PathBuf>) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    let conn = journal::open_journal(&settings)?;
+    let destination = output.unwrap_or_else(|| {
+        settings.data_dir.join("backups").join(format!(
+            "filekeeper-{}.db",
+            chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
+        ))
+    });
+    journal::backup(&conn, &destination)?;
+    println!("Backup en {}", destination.display());
+    Ok(0)
+}
+
 fn serve(port: u16) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -276,7 +297,7 @@ fn start(port: u16) -> Result<u8, Box<dyn Error>> {
 
 fn watch(
     once: bool,
-    stable_seconds: u64,
+    stable_seconds: Option<u64>,
     tick_seconds: u64,
     root: Option<PathBuf>,
 ) -> Result<u8, Box<dyn Error>> {
@@ -285,6 +306,7 @@ fn watch(
     if let Some(error) = &config.rules_error {
         eprintln!("Aviso: reglas inválidas, se usan los defaults: {error}");
     }
+    let stable_seconds = stable_seconds.unwrap_or(config.stable_seconds);
     let config = Arc::new(RwLock::new(config));
     if !once {
         spawn_settings_reload(settings.clone(), config.clone(), root);

@@ -6,9 +6,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub const KNOWN_FLAGS: &[&str] = &["ejecutable", "doble_extension", "macro"];
 pub const DEFAULT_RULES_PATH: &str = "data/rules.yaml";
@@ -39,7 +40,7 @@ pub struct Classification {
     pub flags: Vec<Flag>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
     #[serde(default = "default_categories")]
@@ -80,8 +81,50 @@ pub enum RulesError {
         #[source]
         source: serde_yaml::Error,
     },
+    #[error("YAML inválido: {0}")]
+    YamlText(#[from] serde_yaml::Error),
     #[error("Regla inválida: {0}")]
     Invalid(String),
+}
+
+pub fn parse_rules(text: &str) -> Result<Rules, RulesError> {
+    let rules: Rules = serde_yaml::from_str(text).map_err(RulesError::YamlText)?;
+    rules.validate()?;
+    Ok(rules)
+}
+
+/// Valida, respalda el archivo anterior y escribe las reglas de forma atómica.
+pub fn save_rules(path: &Path, text: &str) -> Result<Rules, RulesError> {
+    let rules = parse_rules(text)?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|source| RulesError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    if path.exists() {
+        fs::copy(path, path.with_extension("yaml.bak")).map_err(|source| RulesError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|source| RulesError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    tmp.write_all(text.as_bytes())
+        .and_then(|_| tmp.as_file().sync_all())
+        .map_err(|source| RulesError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    tmp.persist(path).map_err(|error| RulesError::Io {
+        path: path.to_path_buf(),
+        source: error.error,
+    })?;
+    Ok(rules)
 }
 
 pub fn load_rules(path: &Path) -> Result<Rules, RulesError> {

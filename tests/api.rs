@@ -21,6 +21,9 @@ fn settings(dir: &Path) -> Settings {
         review_root: None,
         rules_path: dir.join("rules.yaml"),
         recursive: false,
+        stable_seconds: 3,
+        duplicate_policy: Default::default(),
+        suspicious_policy: Default::default(),
         settings_path: dir.join("settings.json"),
     }
 }
@@ -477,7 +480,38 @@ async fn review_lista_la_cola() {
     let files = body["files"].as_array().unwrap();
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["folder"], "Duplicados");
+    assert_eq!(files[0]["kind"], "duplicado");
     assert!(files[0]["path"].as_str().unwrap().ends_with("copia.txt"));
+}
+
+#[tokio::test]
+async fn review_marca_el_keeper_de_un_duplicado() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let review = settings.downloads_root.join("Revisar").join("Duplicados");
+    let archive = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("documentos")
+        .join("2026");
+    fs::create_dir_all(&review).unwrap();
+    fs::create_dir_all(&archive).unwrap();
+    fs::write(review.join("copia.txt"), "mismo contenido").unwrap();
+    fs::write(archive.join("original.txt"), "mismo contenido").unwrap();
+    let app = build_app(settings).unwrap();
+
+    let (status, body) = send(&app, "GET", "/api/review", None, None, "127.0.0.1").await;
+
+    assert_eq!(status, StatusCode::OK);
+    let files = body["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["kind"], "duplicado");
+    assert!(
+        files[0]["keeper"]
+            .as_str()
+            .unwrap()
+            .ends_with("original.txt")
+    );
 }
 
 #[tokio::test]
@@ -513,6 +547,75 @@ async fn status_detecta_watcher_en_otro_proceso() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["watcher"]["running"], false);
     assert_eq!(body["watcher"]["lock_held"], true);
+}
+
+#[tokio::test]
+async fn rules_put_valida_y_persiste_sin_perder_el_anterior() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let yaml = "categories:\n  documentos: [\".pdf\"]\nexecutables: [\".exe\"]\nmacros: []\nsuspicious_flags: []\nignored_suffixes: [\".part\"]\n";
+
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/rules",
+        Some(&token),
+        Some(json!({ "yaml": yaml })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["current"]["categories"]["documentos"], json!([".pdf"]));
+    assert!(body["yaml"].as_str().unwrap().contains(".pdf"));
+    assert!(settings.rules_path.exists());
+
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/rules",
+        Some(&token),
+        Some(json!({ "yaml": yaml })),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(settings.rules_path.with_extension("yaml.bak").exists());
+
+    let before = fs::read_to_string(&settings.rules_path).unwrap();
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/rules",
+        Some(&token),
+        Some(json!({ "yaml": "categorias: [\"roto\"]\n" })),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(fs::read_to_string(&settings.rules_path).unwrap(), before);
+    assert!(settings.rules_path.with_extension("yaml.bak").exists());
+}
+
+#[tokio::test]
+async fn rules_put_requiere_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/rules",
+        None,
+        Some(json!({ "yaml": "categories: {}\n" })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -618,6 +721,85 @@ async fn settings_put_cambia_la_raiz_y_persiste() {
             .unwrap()
             .ends_with("nota.pdf")
     );
+}
+
+#[tokio::test]
+async fn settings_put_guarda_destino_politicas_y_estabilidad() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let destination = dir.path().join("Destino");
+    let review = dir.path().join("Revision");
+    fs::create_dir_all(&destination).unwrap();
+    fs::create_dir_all(&review).unwrap();
+
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/settings",
+        Some(&token(&settings)),
+        Some(json!({
+            "downloads_root": settings.downloads_root.to_string_lossy(),
+            "destination_root": destination.to_string_lossy(),
+            "review_root": review.to_string_lossy(),
+            "recursive": true,
+            "stable_seconds": 7,
+            "duplicate_policy": "keep",
+            "suspicious_policy": "keep"
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body["destination_root"]
+            .as_str()
+            .unwrap()
+            .ends_with("Destino")
+    );
+    assert!(body["review_root"].as_str().unwrap().ends_with("Revision"));
+    assert_eq!(body["stable_seconds"], 7);
+    assert_eq!(body["duplicate_policy"], "keep");
+    assert_eq!(body["suspicious_policy"], "keep");
+    assert_eq!(body["recursive"], true);
+
+    let saved: Value =
+        serde_json::from_str(&fs::read_to_string(&settings.settings_path).unwrap()).unwrap();
+    assert!(
+        saved["destination_root"]
+            .as_str()
+            .unwrap()
+            .ends_with("Destino")
+    );
+    assert_eq!(saved["stable_seconds"], 7);
+    assert_eq!(saved["duplicate_policy"], "keep");
+}
+
+#[tokio::test]
+async fn settings_put_rechaza_destino_dentro_de_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let destination = dir.path().join("Destino");
+    let review = destination.join("Revision");
+    fs::create_dir_all(&review).unwrap();
+
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/settings",
+        Some(&token(&settings)),
+        Some(json!({
+            "downloads_root": settings.downloads_root.to_string_lossy(),
+            "destination_root": destination.to_string_lossy(),
+            "review_root": review.to_string_lossy()
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

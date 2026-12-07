@@ -16,9 +16,12 @@ use fs4::fs_std::FileExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::config::{Settings, write_settings_file};
+use crate::config::{Policy, Settings, SettingsUpdate, write_settings_file};
+use crate::core::duplicates::find_duplicates;
 use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, is_link_like, scan};
 use crate::core::journal::{self, JournalError};
+use crate::core::logging;
+use crate::core::rules::{RulesError, save_rules};
 use crate::core::safe_ops::{
     ApplyResult, MoveRequest, Plan, PlanProblem, SafeOpsError, apply_plan, is_within, plan_moves,
     strip_verbatim, undo_operation,
@@ -102,6 +105,17 @@ impl From<JournalError> for ApiError {
         match &error {
             JournalError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, error.to_string()),
             _ => Self::internal(error.to_string()),
+        }
+    }
+}
+
+impl From<RulesError> for ApiError {
+    fn from(error: RulesError) -> Self {
+        match &error {
+            RulesError::Io { .. } => Self::internal(error.to_string()),
+            RulesError::Yaml { .. } | RulesError::YamlText(_) | RulesError::Invalid(_) => {
+                Self::bad_request(error.to_string())
+            }
         }
     }
 }
@@ -202,12 +216,28 @@ struct OperationsQuery {
 #[derive(Debug, Deserialize)]
 struct SettingsRequest {
     downloads_root: String,
-    recursive: bool,
+    #[serde(default)]
+    destination_root: Option<String>,
+    #[serde(default)]
+    review_root: Option<String>,
+    #[serde(default)]
+    recursive: Option<bool>,
+    #[serde(default)]
+    stable_seconds: Option<u64>,
+    #[serde(default)]
+    duplicate_policy: Option<Policy>,
+    #[serde(default)]
+    suspicious_policy: Option<Policy>,
 }
 
 #[derive(Debug, Deserialize)]
 struct ReviewRequest {
     path: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RulesRequest {
+    yaml: String,
 }
 
 fn default_true() -> bool {
@@ -221,6 +251,65 @@ fn env_locked(name: &str) -> bool {
 fn same_path(left: &Path, right: &Path) -> bool {
     is_within(left, std::slice::from_ref(&right.to_path_buf()))
         && is_within(right, std::slice::from_ref(&left.to_path_buf()))
+}
+
+fn optional_directory(value: &Option<String>, label: &str) -> Result<Option<PathBuf>, ApiError> {
+    let Some(raw) = value
+        .as_deref()
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+    else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(raw);
+    if path.exists() {
+        if !path.is_dir() {
+            return Err(ApiError::bad_request(format!(
+                "{label} {} no es una carpeta",
+                path.display()
+            )));
+        }
+        let canonical = fs::canonicalize(&path).map_err(|error| {
+            ApiError::bad_request(format!("No se pudo resolver {label}: {error}"))
+        })?;
+        return Ok(Some(strip_verbatim(&canonical)));
+    }
+    let absolute = std::path::absolute(&path).unwrap_or(path);
+    if let Some(parent) = absolute.parent() {
+        if !parent.as_os_str().is_empty() && !parent.is_dir() {
+            return Err(ApiError::bad_request(format!(
+                "La carpeta padre de {label} no existe: {}",
+                parent.display()
+            )));
+        }
+    }
+    Ok(Some(strip_verbatim(&absolute)))
+}
+
+fn validate_optional_roots(
+    root: &Path,
+    destination: Option<&Path>,
+    review: Option<&Path>,
+) -> Result<(), ApiError> {
+    for (label, path) in [("destino", destination), ("revisión", review)] {
+        if let Some(path) = path {
+            if same_path(root, path) {
+                return Err(ApiError::bad_request(format!(
+                    "La raíz y {label} no pueden ser la misma carpeta"
+                )));
+            }
+        }
+    }
+    if let (Some(destination), Some(review)) = (destination, review) {
+        if is_within(destination, &[review.to_path_buf()])
+            || is_within(review, &[destination.to_path_buf()])
+        {
+            return Err(ApiError::bad_request(
+                "Las carpetas de destino y revisión no pueden estar una dentro de otra",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub fn build_app(settings: Settings) -> Result<Router, ApiError> {
@@ -249,7 +338,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/health", get(health))
         .route("/api/status", get(api_status))
         .route("/api/settings", get(api_settings).put(update_settings))
-        .route("/api/rules", get(api_rules))
+        .route("/api/rules", get(api_rules).put(update_rules))
         .route("/api/operations", get(list_operations))
         .route("/api/operations/{id}", get(get_operation))
         .route("/api/review", get(review))
@@ -277,13 +366,18 @@ async fn serve_with(settings: Settings, port: u16, with_watcher: bool) -> Result
         let watcher_settings = state.settings.clone();
         let watcher_config = state.organize.clone();
         let watcher_status = state.watcher.clone();
+        let stable_seconds = state
+            .organize
+            .read()
+            .map(|config| config.stable_seconds)
+            .unwrap_or(3);
         std::thread::spawn(move || {
             let status = watcher_status.clone();
             if let Err(error) = watcher::run(
                 &watcher_settings,
                 watcher_config,
                 false,
-                3,
+                stable_seconds,
                 Duration::from_secs(2),
                 status.clone(),
             ) {
@@ -293,12 +387,24 @@ async fn serve_with(settings: Settings, port: u16, with_watcher: bool) -> Result
                 current.running = false;
                 current.error = match error {
                     WatcherError::AlreadyRunning(_) => None,
-                    other => Some(other.to_string()),
+                    other => {
+                        logging::append(
+                            &watcher_settings.data_dir,
+                            "error",
+                            &format!("watcher: {other}"),
+                        );
+                        Some(other.to_string())
+                    }
                 };
             }
         });
     }
 
+    logging::append(
+        &state.settings.data_dir,
+        "info",
+        &format!("servidor inicio puerto={port} watcher={with_watcher}"),
+    );
     let app = router(state);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
@@ -375,9 +481,21 @@ fn settings_json(settings: &Settings, config: &OrganizeConfig) -> Value {
         "review_root": config.review_root.to_string_lossy(),
         "data_dir": settings.data_dir.to_string_lossy(),
         "recursive": config.recursive,
+        "stable_seconds": config.stable_seconds,
+        "duplicate_policy": config.duplicate_policy,
+        "suspicious_policy": config.suspicious_policy,
         "rules_path": settings.rules_path.to_string_lossy(),
         "settings_path": settings.settings_path.to_string_lossy(),
         "rules_error": config.rules_error,
+        "env_locked": {
+            "downloads_root": env_locked("FILEKEEPER_DOWNLOADS_ROOT"),
+            "destination_root": env_locked("FILEKEEPER_DESTINATION_ROOT"),
+            "review_root": env_locked("FILEKEEPER_REVIEW_ROOT"),
+            "recursive": env_locked("FILEKEEPER_RECURSIVE"),
+            "stable_seconds": env_locked("FILEKEEPER_STABLE_SECONDS"),
+            "duplicate_policy": env_locked("FILEKEEPER_DUPLICATE_POLICY"),
+            "suspicious_policy": env_locked("FILEKEEPER_SUSPICIOUS_POLICY"),
+        },
     })
 }
 
@@ -454,33 +572,117 @@ async fn update_settings(
              Quitá esa variable de entorno para cambiarla desde la UI.",
         ));
     }
-    if env_locked("FILEKEEPER_RECURSIVE") && body.recursive != current.recursive {
+
+    let recursive = body.recursive.unwrap_or(current.recursive);
+    let stable_seconds = body.stable_seconds.unwrap_or(current.stable_seconds);
+    if !(1..=3600).contains(&stable_seconds) {
+        return Err(ApiError::bad_request(
+            "La estabilidad debe estar entre 1 y 3600 segundos",
+        ));
+    }
+    let duplicate_policy = body.duplicate_policy.unwrap_or(current.duplicate_policy);
+    let suspicious_policy = body.suspicious_policy.unwrap_or(current.suspicious_policy);
+
+    if env_locked("FILEKEEPER_RECURSIVE") && recursive != current.recursive {
         return Err(ApiError::bad_request(
             "El modo recursivo está fijado por FILEKEEPER_RECURSIVE. \
              Quitá esa variable de entorno para cambiarlo desde la UI.",
         ));
     }
+    if env_locked("FILEKEEPER_STABLE_SECONDS") && stable_seconds != current.stable_seconds {
+        return Err(ApiError::bad_request(
+            "La estabilidad está fijada por FILEKEEPER_STABLE_SECONDS. \
+             Quitá esa variable de entorno para cambiarla desde la UI.",
+        ));
+    }
+    if env_locked("FILEKEEPER_DUPLICATE_POLICY") && duplicate_policy != current.duplicate_policy {
+        return Err(ApiError::bad_request(
+            "La política de duplicados está fijada por FILEKEEPER_DUPLICATE_POLICY. \
+             Quitá esa variable de entorno para cambiarla desde la UI.",
+        ));
+    }
+    if env_locked("FILEKEEPER_SUSPICIOUS_POLICY") && suspicious_policy != current.suspicious_policy
+    {
+        return Err(ApiError::bad_request(
+            "La política de sospechosos está fijada por FILEKEEPER_SUSPICIOUS_POLICY. \
+             Quitá esa variable de entorno para cambiarla desde la UI.",
+        ));
+    }
+
+    let requested_destination = optional_directory(&body.destination_root, "el destino")?;
+    let requested_review = optional_directory(&body.review_root, "la revisión")?;
+
+    let destination = if env_locked("FILEKEEPER_DESTINATION_ROOT") {
+        if let Some(requested) = requested_destination.as_deref() {
+            if !same_path(requested, &current.destination_root) {
+                return Err(ApiError::bad_request(
+                    "El destino está fijado por FILEKEEPER_DESTINATION_ROOT. \
+                     Quitá esa variable de entorno para cambiarlo desde la UI.",
+                ));
+            }
+        }
+        Some(current.destination_root.clone())
+    } else {
+        requested_destination.clone()
+    };
+    let review = if env_locked("FILEKEEPER_REVIEW_ROOT") {
+        if let Some(requested) = requested_review.as_deref() {
+            if !same_path(requested, &current.review_root) {
+                return Err(ApiError::bad_request(
+                    "La revisión está fijada por FILEKEEPER_REVIEW_ROOT. \
+                     Quitá esa variable de entorno para cambiarla desde la UI.",
+                ));
+            }
+        }
+        Some(current.review_root.clone())
+    } else {
+        requested_review.clone()
+    };
+    validate_optional_roots(&root, destination.as_deref(), review.as_deref())?;
 
     let mut updated = state.settings.clone();
     updated.downloads_root = root.clone();
-    updated.recursive = body.recursive;
+    updated.destination_root = destination;
+    updated.review_root = review;
+    updated.recursive = recursive;
+    updated.stable_seconds = stable_seconds;
+    updated.duplicate_policy = duplicate_policy;
+    updated.suspicious_policy = suspicious_policy;
     let config = OrganizeConfig::from_settings(&updated, None);
     let mut organize = state
         .organize
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    write_settings_file(&state.settings.settings_path, &root, body.recursive)
-        .map_err(ApiError::from_io)?;
+    write_settings_file(
+        &state.settings.settings_path,
+        &SettingsUpdate {
+            downloads_root: root,
+            destination_root: requested_destination,
+            review_root: requested_review,
+            recursive,
+            stable_seconds,
+            duplicate_policy,
+            suspicious_policy,
+        },
+    )
+    .map_err(ApiError::from_io)?;
     *organize = config.clone();
     drop(organize);
+    logging::append(
+        &state.settings.data_dir,
+        "info",
+        &format!("settings root={}", config.watch_root.display()),
+    );
 
     Ok(Json(settings_json(&state.settings, &config)))
 }
 
-async fn api_rules(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let config = current_config(&state);
-    Json(json!({
-        "path": state.settings.rules_path.to_string_lossy(),
+fn rules_payload(settings: &Settings, config: &OrganizeConfig) -> Value {
+    let yaml = fs::read_to_string(&settings.rules_path)
+        .unwrap_or_else(|_| serde_yaml::to_string(&config.rules).unwrap_or_default());
+    json!({
+        "path": settings.rules_path.to_string_lossy(),
+        "yaml": yaml,
         "current": {
             "categories": config.rules.categories,
             "executables": config.rules.executables,
@@ -490,7 +692,36 @@ async fn api_rules(State(state): State<Arc<AppState>>) -> Json<Value> {
         },
         "example": RULES_EXAMPLE,
         "error": config.rules_error,
-    }))
+    })
+}
+
+async fn api_rules(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let config = current_config(&state);
+    Json(rules_payload(&state.settings, &config))
+}
+
+async fn update_rules(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<RulesRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    let rules = save_rules(&state.settings.rules_path, &body.yaml)?;
+    {
+        let mut organize = state
+            .organize
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        organize.rules = rules;
+        organize.rules_error = None;
+    }
+    logging::append(
+        &state.settings.data_dir,
+        "info",
+        "reglas actualizadas desde la UI",
+    );
+    let config = current_config(&state);
+    Ok(Json(rules_payload(&state.settings, &config)))
 }
 
 async fn list_operations(
@@ -526,6 +757,13 @@ async fn review(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiEr
     } else {
         Vec::new()
     };
+    let archive = if config.destination_root.is_dir() {
+        scan(&config.destination_root, DEFAULT_SKIP_DIRS)
+            .map_err(|error| ApiError::internal(error.to_string()))?
+    } else {
+        Vec::new()
+    };
+    let keepers = keeper_map(&find_duplicates(&entries, &archive));
     let files: Vec<Value> = entries
         .iter()
         .filter(|entry| entry.ok())
@@ -536,10 +774,20 @@ async fn review(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiEr
                 .and_then(|parent| parent.strip_prefix(root).ok())
                 .map(|parent| parent.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            let kind = match folder.to_lowercase().as_str() {
+                "duplicados" => "duplicado",
+                "sospechosos" => "sospechoso",
+                "errores" => "error",
+                _ => "revisar",
+            };
             json!({
                 "folder": folder,
                 "path": entry.path.to_string_lossy(),
                 "size": entry.size,
+                "kind": kind,
+                "keeper": keepers
+                    .get(&entry.path)
+                    .map(|keeper| keeper.to_string_lossy().into_owned()),
             })
         })
         .collect();
@@ -767,6 +1015,17 @@ fn plan_payload(snapshot: &OrganizePlan, config: &OrganizeConfig) -> Value {
         "recursive": snapshot.recursive,
         "folders_skipped": snapshot.folders_skipped,
         "items": items,
+        "kept": snapshot
+            .decisions
+            .iter()
+            .filter(|decision| decision.keep)
+            .map(|decision| json!({
+                "source": decision.entry.path.to_string_lossy(),
+                "category": decision.category,
+                "reason": decision.reason,
+                "duplicate": decision.duplicate,
+            }))
+            .collect::<Vec<_>>(),
         "problems": snapshot.plan.problems.iter().map(problem_json).collect::<Vec<_>>(),
         "skipped": snapshot.skipped.iter().map(|skipped| json!({
             "path": skipped.path.to_string_lossy(),

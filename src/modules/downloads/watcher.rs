@@ -16,6 +16,7 @@ use crate::config::Settings;
 use crate::core::duplicates::HashCache;
 use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, ScanError, scan};
 use crate::core::journal;
+use crate::core::logging;
 use crate::core::safe_ops::{MoveRequest, Plan, PlanItem, apply_plan, plan_moves};
 use crate::modules::downloads::organize::{OrganizeConfig, OrganizeError, plan_organize};
 
@@ -132,6 +133,11 @@ pub fn run(
 
     let initial = read_config(&config);
     println!("Watcher sobre {}", initial.watch_root.display());
+    logging::append(
+        &settings.data_dir,
+        "info",
+        &format!("watcher inicio root={}", initial.watch_root.display()),
+    );
 
     loop {
         let current_config = read_config(&config);
@@ -196,6 +202,14 @@ pub fn run(
                 println!(
                     "Operación {}: {} movidos, {} fallidos",
                     result.operation_id, result.applied, result.failed
+                );
+                logging::append(
+                    &settings.data_dir,
+                    "info",
+                    &format!(
+                        "watcher operación={} movidos={} fallidos={}",
+                        result.operation_id, result.applied, result.failed
+                    ),
                 );
                 {
                     let mut current = status

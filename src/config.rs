@@ -8,10 +8,26 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// Qué hacer con un archivo dudoso.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Policy {
+    /// Mover a `Revisar/`.
+    #[default]
+    Review,
+    /// Dejarlo en la raíz sin moverlo.
+    Keep,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct SettingsFile {
     downloads_root: Option<PathBuf>,
+    destination_root: Option<PathBuf>,
+    review_root: Option<PathBuf>,
     recursive: Option<bool>,
+    stable_seconds: Option<u64>,
+    duplicate_policy: Option<Policy>,
+    suspicious_policy: Option<Policy>,
 }
 
 #[derive(Debug, Clone)]
@@ -23,6 +39,9 @@ pub struct Settings {
     pub review_root: Option<PathBuf>,
     pub rules_path: PathBuf,
     pub recursive: bool,
+    pub stable_seconds: u64,
+    pub duplicate_policy: Policy,
+    pub suspicious_policy: Policy,
     pub settings_path: PathBuf,
 }
 
@@ -39,9 +58,22 @@ impl Settings {
             .map(PathBuf::from)
             .or(file.downloads_root)
             .unwrap_or_else(|| home_dir().join("Downloads"));
+        let destination_root =
+            env_optional("FILEKEEPER_DESTINATION_ROOT").or(file.destination_root);
+        let review_root = env_optional("FILEKEEPER_REVIEW_ROOT").or(file.review_root);
         let recursive = env_bool("FILEKEEPER_RECURSIVE")
             .or(file.recursive)
             .unwrap_or(false);
+        let stable_seconds = env_u64("FILEKEEPER_STABLE_SECONDS")
+            .or(file.stable_seconds)
+            .unwrap_or(3)
+            .clamp(1, 3600);
+        let duplicate_policy = env_policy("FILEKEEPER_DUPLICATE_POLICY")
+            .or(file.duplicate_policy)
+            .unwrap_or_default();
+        let suspicious_policy = env_policy("FILEKEEPER_SUSPICIOUS_POLICY")
+            .or(file.suspicious_policy)
+            .unwrap_or_default();
         let db_path = env_path("FILEKEEPER_DB_PATH", data_dir.join("filekeeper.db"));
         let rules_path = env_path("FILEKEEPER_RULES_PATH", data_dir.join("rules.yaml"));
 
@@ -49,22 +81,41 @@ impl Settings {
             data_dir,
             db_path,
             downloads_root,
-            destination_root: env_optional("FILEKEEPER_DESTINATION_ROOT"),
-            review_root: env_optional("FILEKEEPER_REVIEW_ROOT"),
+            destination_root,
+            review_root,
             rules_path,
             recursive,
+            stable_seconds,
+            duplicate_policy,
+            suspicious_policy,
             settings_path,
         }
     }
 }
 
-/// Persiste la raíz y el modo recursivo; el resto se deriva al arrancar.
+#[derive(Debug, Clone)]
+pub struct SettingsUpdate {
+    pub downloads_root: PathBuf,
+    pub destination_root: Option<PathBuf>,
+    pub review_root: Option<PathBuf>,
+    pub recursive: bool,
+    pub stable_seconds: u64,
+    pub duplicate_policy: Policy,
+    pub suspicious_policy: Policy,
+}
+
+/// Persiste los campos editables; el resto se deriva al arrancar.
 /// Escribe a un temporal y lo renombra para que otro proceso nunca lea JSON a
 /// medio escribir.
-pub fn write_settings_file(path: &Path, downloads_root: &Path, recursive: bool) -> io::Result<()> {
+pub fn write_settings_file(path: &Path, update: &SettingsUpdate) -> io::Result<()> {
     let file = SettingsFile {
-        downloads_root: Some(downloads_root.to_path_buf()),
-        recursive: Some(recursive),
+        downloads_root: Some(update.downloads_root.clone()),
+        destination_root: update.destination_root.clone(),
+        review_root: update.review_root.clone(),
+        recursive: Some(update.recursive),
+        stable_seconds: Some(update.stable_seconds),
+        duplicate_policy: Some(update.duplicate_policy),
+        suspicious_policy: Some(update.suspicious_policy),
     };
     let parent = path
         .parent()
@@ -105,6 +156,18 @@ fn env_bool(name: &str) -> Option<bool> {
     }
 }
 
+fn env_u64(name: &str) -> Option<u64> {
+    env::var(name).ok()?.trim().parse().ok()
+}
+
+fn env_policy(name: &str) -> Option<Policy> {
+    match env::var(name).ok()?.trim().to_lowercase().as_str() {
+        "review" | "revisar" => Some(Policy::Review),
+        "keep" | "conservar" | "mantener" => Some(Policy::Keep),
+        _ => None,
+    }
+}
+
 fn home_dir() -> PathBuf {
     env::var_os("USERPROFILE")
         .or_else(|| env::var_os("HOME"))
@@ -126,5 +189,32 @@ mod tests {
         assert!(settings_file_is_valid(&path));
         fs::write(&path, "{\"downloads_root\": ").unwrap();
         assert!(!settings_file_is_valid(&path));
+    }
+
+    #[test]
+    fn escribe_todos_los_campos_editables() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let update = SettingsUpdate {
+            downloads_root: dir.path().join("Descargas"),
+            destination_root: Some(dir.path().join("Destino")),
+            review_root: Some(dir.path().join("Revisar")),
+            recursive: true,
+            stable_seconds: 7,
+            duplicate_policy: Policy::Keep,
+            suspicious_policy: Policy::Review,
+        };
+
+        write_settings_file(&path, &update).unwrap();
+
+        let saved: SettingsFile =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.downloads_root, Some(update.downloads_root));
+        assert_eq!(saved.destination_root, update.destination_root);
+        assert_eq!(saved.review_root, update.review_root);
+        assert_eq!(saved.recursive, Some(true));
+        assert_eq!(saved.stable_seconds, Some(7));
+        assert_eq!(saved.duplicate_policy, Some(Policy::Keep));
+        assert_eq!(saved.suspicious_policy, Some(Policy::Review));
     }
 }

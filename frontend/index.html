@@ -96,6 +96,11 @@
         <ul id="skipped-list"></ul>
       </details>
 
+      <details id="kept-details" hidden>
+        <summary id="kept-summary"></summary>
+        <ul id="kept-list"></ul>
+      </details>
+
       <h3>Cola de revisión</h3>
       <p id="review-summary" class="muted">Cargando…</p>
       <ul id="review-list" class="review-list"></ul>
@@ -155,6 +160,36 @@
       <form id="settings-form" class="settings">
         <label for="root-input">Raíz vigilada</label>
         <input id="root-input" name="downloads_root" type="text" autocomplete="off" spellcheck="false" required>
+        <div class="field-grid field-grid-wide">
+          <div>
+            <label for="destination-input">Destino de clasificados</label>
+            <input id="destination-input" name="destination_root" type="text" autocomplete="off" spellcheck="false" placeholder="Vacío: raíz\Clasificado">
+          </div>
+          <div>
+            <label for="review-input">Carpeta de revisión</label>
+            <input id="review-input" name="review_root" type="text" autocomplete="off" spellcheck="false" placeholder="Vacío: raíz\Revisar">
+          </div>
+        </div>
+        <div class="field-grid">
+          <div>
+            <label for="stable-input">Estabilidad (segundos)</label>
+            <input id="stable-input" name="stable_seconds" type="number" min="1" max="3600" step="1" required>
+          </div>
+          <div>
+            <label for="duplicate-policy">Duplicados</label>
+            <select id="duplicate-policy" name="duplicate_policy">
+              <option value="review">Mover a Revisar</option>
+              <option value="keep">Dejar en su lugar</option>
+            </select>
+          </div>
+          <div>
+            <label for="suspicious-policy">Sospechosos</label>
+            <select id="suspicious-policy" name="suspicious_policy">
+              <option value="review">Mover a Revisar</option>
+              <option value="keep">Dejar en su lugar</option>
+            </select>
+          </div>
+        </div>
         <label class="check">
           <input id="recursive-input" type="checkbox">
           Incluir subcarpetas por defecto
@@ -163,13 +198,17 @@
           <button id="settings-save" type="submit" class="primary">Guardar configuración</button>
         </div>
         <p id="settings-note" class="muted"></p>
+        <p id="settings-effective" class="muted"></p>
       </form>
 
       <h3>Reglas de clasificación</h3>
       <p class="muted">Archivo: <code id="rules-path">…</code></p>
       <p id="rules-error" class="error" hidden></p>
+      <label for="rules-editor">Contenido YAML</label>
+      <textarea id="rules-editor" spellcheck="false" aria-describedby="rules-error"></textarea>
       <div class="actions">
-        <button id="rules-copy" type="button">Copiar ejemplo de reglas</button>
+        <button id="rules-save" type="button" class="primary">Guardar reglas</button>
+        <button id="rules-copy" type="button">Copiar ejemplo</button>
       </div>
       <details>
         <summary>Ver ejemplo de reglas</summary>

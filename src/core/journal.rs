@@ -13,6 +13,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::config::Settings;
 use crate::core::hashing::sha256_file;
 
+pub const SCHEMA_VERSION: i64 = 1;
+
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS operations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,6 +83,8 @@ pub enum JournalError {
     InvalidStatus(String),
     #[error("No existe la operación {0}")]
     NotFound(i64),
+    #[error("esquema de base incompatible: {0}")]
+    Schema(String),
 }
 
 #[derive(Debug, Clone)]
@@ -132,7 +136,16 @@ pub fn connect(db_path: &Path) -> Result<Connection, JournalError> {
 }
 
 pub fn init_db(conn: &Connection) -> Result<(), JournalError> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version > SCHEMA_VERSION {
+        return Err(JournalError::Schema(format!(
+            "la base usa la versión {version} y esta app entiende hasta {SCHEMA_VERSION}"
+        )));
+    }
     conn.execute_batch(SCHEMA)?;
+    if version < SCHEMA_VERSION {
+        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+    }
     Ok(())
 }
 
@@ -545,6 +558,15 @@ pub fn open_journal(settings: &Settings) -> Result<Connection, JournalError> {
     Ok(conn)
 }
 
+/// Copia consistente de la base para backup/restore.
+pub fn backup(conn: &Connection, destination: &Path) -> Result<(), JournalError> {
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    conn.execute("VACUUM INTO ?1", params![destination.to_string_lossy()])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -878,6 +900,9 @@ mod tests {
             review_root: None,
             rules_path: dir.path().join("rules.yaml"),
             recursive: false,
+            stable_seconds: 3,
+            duplicate_policy: Default::default(),
+            suspicious_policy: Default::default(),
             settings_path: dir.path().join("settings.json"),
         };
         let destination = dir.path().join("destino.txt");
