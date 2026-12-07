@@ -47,7 +47,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn from_env() -> Self {
-        let data_dir = env_path("FILEKEEPER_DATA_DIR", PathBuf::from("data"));
+        let data_dir = env_path("FILEKEEPER_DATA_DIR", default_data_dir());
         let settings_path = data_dir.join("settings.json");
         let file = fs::read_to_string(&settings_path)
             .ok()
@@ -141,6 +141,12 @@ pub fn settings_file_is_valid(path: &Path) -> bool {
 
 fn env_path(name: &str, default: PathBuf) -> PathBuf {
     env::var_os(name).map(PathBuf::from).unwrap_or(default)
+}
+
+fn default_data_dir() -> PathBuf {
+    env::var_os("LOCALAPPDATA")
+        .map(|path| PathBuf::from(path).join("FileKeeper"))
+        .unwrap_or_else(|| PathBuf::from("data"))
 }
 
 fn env_optional(name: &str) -> Option<PathBuf> {

@@ -75,6 +75,9 @@ enum Command {
     Start {
         #[arg(long, default_value_t = 8765)]
         port: u16,
+        /// Muestra el icono de bandeja de Windows.
+        #[arg(long)]
+        tray: bool,
     },
     /// Observa Descargas y aplica el plan cuando el archivo se estabiliza.
     Watch {
@@ -117,7 +120,7 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
         Command::Undo { operation_id, root } => undo(operation_id, root),
         Command::Backup { output } => backup(output),
         Command::Serve { port } => serve(port),
-        Command::Start { port } => start(port),
+        Command::Start { port, tray } => start(port, tray),
         Command::Watch {
             once,
             stable_seconds,
@@ -286,12 +289,16 @@ fn serve(port: u16) -> Result<u8, Box<dyn Error>> {
     Ok(0)
 }
 
-fn start(port: u16) -> Result<u8, Box<dyn Error>> {
+fn start(port: u16, tray: bool) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(filekeeper::api::serve_with_watcher(settings, port))?;
+    if tray {
+        runtime.block_on(filekeeper::api::serve_with_watcher_tray(settings, port))?;
+    } else {
+        runtime.block_on(filekeeper::api::serve_with_watcher(settings, port))?;
+    }
     Ok(0)
 }
 

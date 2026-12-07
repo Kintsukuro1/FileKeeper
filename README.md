@@ -55,11 +55,16 @@ cuarentena: lo que no se clasifica va a `Revisar/`.
 
 ```powershell
 cargo build --release
-.\target\release\filekeeper.exe start
+.\target\release\filekeeper.exe start --tray
 ```
 
-`start` abre la UI en `http://127.0.0.1:8765` y deja el watcher activo en el
-mismo proceso. El token local está en `data/token`.
+`start --tray` abre la UI en `http://127.0.0.1:8765`, deja el watcher activo y
+muestra el icono de bandeja para abrir, pausar/reanudar o salir. Sin `--tray`
+queda el modo de línea de comandos.
+
+La app instalada guarda estado en `%LOCALAPPDATA%\FileKeeper`; en desarrollo,
+`scripts\dev.ps1` usa `data/` y `FILEKEEPER_DATA_DIR` permite cambiarlo. El token
+local está en esa carpeta (`token`).
 
 Backup consistente de la base:
 
@@ -74,6 +79,20 @@ También se pueden separar las piezas, por ejemplo para depurar:
 .\target\release\filekeeper.exe serve   # solo UI y API
 .\target\release\filekeeper.exe watch   # solo watcher
 ```
+
+## Instalador Windows
+
+El instalador se genera con Inno Setup 6:
+
+```powershell
+cargo build --release
+iscc scripts\installer.iss
+# salida: dist\FileKeeper-0.1.0-setup.exe
+```
+
+El instalador copia el ejecutable a `%LOCALAPPDATA%\FileKeeper`, crea accesos
+directos y ofrece iniciar con Windows. Desinstalar no borra los datos del
+usuario por defecto.
 
 La raíz vigilada y el modo recursivo se cambian desde **Configuración** en la UI
 (o con `FILEKEEPER_DOWNLOADS_ROOT` / `FILEKEEPER_RECURSIVE`). Si usás esas
@@ -117,7 +136,7 @@ scripts/     helpers de desarrollo
 5. Toda operación aplicada queda en el journal; las que mueven archivos tienen
    vuelta atrás.
 6. La API solo responde a `127.0.0.1`, `localhost` o `[::1]`; la escritura exige
-   el token de `data/token`.
+   el token local.
 7. No se sube contenido a la nube. Como mucho, se consulta un hash.
 8. No se ejecuta ni se abre ningún archivo descargado.
 

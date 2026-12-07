@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ use crate::modules::downloads::organize::{
     OrganizeConfig, OrganizeError, OrganizePlan, entry_for, keeper_map, plan_organize,
 };
 use crate::modules::downloads::watcher::{self, WatcherError, WatcherStatus};
+use crate::tray;
 
 const INDEX_HTML: &str = include_str!("../frontend/index.html");
 const APP_JS: &str = include_str!("../frontend/app.js");
@@ -389,16 +391,36 @@ fn router(state: Arc<AppState>) -> Router {
 }
 
 pub async fn serve(settings: Settings, port: u16) -> Result<(), ApiError> {
-    serve_with(settings, port, false).await
+    serve_with(settings, port, false, false).await
 }
 
 pub async fn serve_with_watcher(settings: Settings, port: u16) -> Result<(), ApiError> {
-    serve_with(settings, port, true).await
+    serve_with(settings, port, true, false).await
 }
 
-async fn serve_with(settings: Settings, port: u16, with_watcher: bool) -> Result<(), ApiError> {
+pub async fn serve_with_watcher_tray(settings: Settings, port: u16) -> Result<(), ApiError> {
+    serve_with(settings, port, true, true).await
+}
+
+async fn serve_with(
+    settings: Settings,
+    port: u16,
+    with_watcher: bool,
+    with_tray: bool,
+) -> Result<(), ApiError> {
     let token_path = settings.data_dir.join("token");
     let state = build_state(settings)?;
+    let shutdown = Arc::new(AtomicBool::new(false));
+
+    if with_tray {
+        if let Err(error) = tray::spawn(port, state.settings.data_dir.clone(), shutdown.clone()) {
+            logging::append(
+                &state.settings.data_dir,
+                "error",
+                &format!("tray no disponible: {error}"),
+            );
+        }
+    }
 
     if with_watcher {
         let watcher_settings = state.settings.clone();
@@ -459,8 +481,15 @@ async fn serve_with(settings: Settings, port: u16, with_watcher: bool) -> Result
     }
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+        .with_graceful_shutdown(async move {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = async {
+                    while !shutdown.load(Ordering::Relaxed) {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
+                } => {}
+            }
         })
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
