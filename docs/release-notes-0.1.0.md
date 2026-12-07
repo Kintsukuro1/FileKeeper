@@ -3,8 +3,8 @@
 - **Fecha:** 2026-12-07
 - **Commit:** `6c8306b77632af9f249e6fd25f569802870d0575`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 5.359.223 bytes
-- **SHA-256:** `5DEE1F9FE299AD9E514D992C3962BF192C9F0A8CE7D16C25E40F413E8CE1B6D0`
+- **Tamaño:** 5.358.265 bytes
+- **SHA-256:** `AD0D5B3211D073D9A6C284FAB0E00BD20082539F863A5AFC5AE65260768E092E`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -56,7 +56,7 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 191 tests: 117 lib + 50 API + 24 CLI |
+| `cargo test` | 192 tests: 118 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |

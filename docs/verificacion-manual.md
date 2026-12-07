@@ -4,7 +4,7 @@ Estas comprobaciones requieren un entorno que no está disponible en la sesión 
 desarrollo: remoto/CI, una VM limpia y un lector de pantalla humano. Docker real
 ya se verificó localmente; los comandos de abajo permiten repetirlo.
 
-Estado local ya verificado: 191 tests Rust, 68 checks de UI headless,
+Estado local ya verificado: 192 tests Rust, 68 checks de UI headless,
 clippy/fmt, instalador local, extracción real ZIP/7z/RAR, headers de API, rutas
 largas, solo lectura, archivos bloqueados, placeholders de OneDrive, zoom 200% y
 Docker Desktop 4.94.0 / engine 29.8.2.

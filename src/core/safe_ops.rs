@@ -183,7 +183,14 @@ pub fn plan_moves(
             problems.push(problem);
             continue;
         }
-        if norm(&destination) == norm(&resolved) {
+        let destination_key = fs::canonicalize(&destination).unwrap_or_else(|_| {
+            destination
+                .parent()
+                .and_then(|parent| fs::canonicalize(parent).ok())
+                .map(|parent| parent.join(destination.file_name().unwrap_or_default()))
+                .unwrap_or_else(|| absolute(&destination))
+        });
+        if norm(&destination_key) == norm(&resolved) {
             problems.push(problem(
                 &source,
                 "mismo_archivo",
@@ -1429,6 +1436,49 @@ mod tests {
         );
 
         assert_eq!(plan.problems[0].code, "no_es_archivo");
+    }
+
+    #[cfg(windows)]
+    fn short_path(path: &Path) -> Option<PathBuf> {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut buffer = vec![0_u16; 32_768];
+        let len =
+            unsafe { GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+        if len == 0 || len as usize >= buffer.len() {
+            return None;
+        }
+        Some(PathBuf::from(OsString::from_wide(&buffer[..len as usize])))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rechaza_mismo_archivo_aunque_use_nombre_corto() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source_root, destination_root) = roots(dir.path());
+        let source = source_root.join("a.txt");
+        fs::write(&source, "x").unwrap();
+        let Some(short_root) = short_path(&source_root) else {
+            return;
+        };
+        if short_root == source_root {
+            return;
+        }
+        let short_source = short_root.join("a.txt");
+
+        let plan = make_plan(
+            &[request(&short_source, &source)],
+            &(source_root, destination_root),
+        );
+
+        assert_eq!(plan.problems[0].code, "mismo_archivo");
     }
 
     #[test]
