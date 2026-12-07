@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::http::{Request, StatusCode};
+use axum::http::{HeaderMap, Request, StatusCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use zip::ZipWriter;
@@ -157,6 +157,55 @@ async fn settings_expone_las_raices() {
 }
 
 #[tokio::test]
+async fn la_api_agrega_headers_de_seguridad() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings).unwrap();
+
+    for uri in ["/", "/static/app.js", "/api/status"] {
+        let request = Request::builder()
+            .uri(uri)
+            .header("host", "127.0.0.1")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        let headers: &HeaderMap = response.headers();
+        let csp = headers
+            .get("content-security-policy")
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("default-src 'self'"), "{uri}");
+        assert!(csp.contains("frame-ancestors 'none'"), "{uri}");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["x-frame-options"], "DENY");
+        assert_eq!(headers["referrer-policy"], "no-referrer");
+        assert_eq!(headers["cache-control"], "no-store");
+    }
+
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/organize/plan")
+        .header("host", "127.0.0.1")
+        .header("content-type", "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(response.headers().contains_key("content-security-policy"));
+
+    let request = Request::builder()
+        .uri("/")
+        .header("host", "evil.example")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(response.headers().contains_key("content-security-policy"));
+}
+
+#[tokio::test]
 async fn rechaza_un_host_desconocido() {
     let dir = tempfile::tempdir().unwrap();
     let settings = settings(dir.path());
@@ -191,6 +240,26 @@ async fn plan_sin_token_da_401() {
         "POST",
         "/api/organize/plan",
         None,
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["detail"], "token inválido");
+}
+
+#[tokio::test]
+async fn token_incorrecto_da_401() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings).unwrap();
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/organize/plan",
+        Some("token-que-no-existe"),
         Some(json!({})),
         "127.0.0.1",
     )

@@ -182,7 +182,12 @@ entre hilos.
 - La API valida `Host` (`127.0.0.1`, `localhost`, `[::1]`): una página remota que
   apunte su DNS a 127.0.0.1 recibe 400 y no puede leer rutas locales.
 - El token local en `data/token` (header `X-FileKeeper-Token`) protege toda
-  escritura y la planificación: sin token, un `POST` recibe 401.
+  escritura y la planificación: sin token o con token incorrecto, un `POST`
+  recibe 401.
+- Todas las respuestas agregan `Content-Security-Policy` restrictiva
+  (`default-src 'self'`, `frame-ancestors 'none'`), `X-Content-Type-Options:
+  nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Permissions-Policy` y `Cache-Control: no-store` para no cachear el token.
 - No sube contenido. El hash SHA-256 se puede consultar, el archivo no.
 - Los logs no incluyen contenido de archivos, solo rutas y metadata.
 

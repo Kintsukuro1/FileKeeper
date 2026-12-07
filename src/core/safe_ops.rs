@@ -721,7 +721,7 @@ fn apply_item(
     }
 
     let (size, expected_digest) = if let Some(expected) = &plan_item.sha256 {
-        let current = sha256_file(source)?;
+        let current = sha256_file(&resolved)?;
         if !current.stable || &current.sha256 != expected {
             return Err(SafeOpsError::Rule(
                 "el archivo cambió desde que se planificó: no se mueve".into(),
@@ -729,10 +729,10 @@ fn apply_item(
         }
         (current.size, Some(current.sha256))
     } else {
-        (fs::metadata(source)?.len(), None)
+        (fs::metadata(&resolved)?.len(), None)
     };
 
-    let (copy_digest, copy_size) = move_noclobber(source, &destination)?;
+    let (copy_digest, copy_size) = move_noclobber(&resolved, &destination)?;
     let final_sha = copy_digest.or(expected_digest);
     let final_size = copy_size.unwrap_or(size);
     journal::mark_item(
@@ -789,7 +789,7 @@ fn undo_item(
         )));
     }
     if let Some(expected) = &item.sha256 {
-        let current = sha256_file(destination)?;
+        let current = sha256_file(&resolved)?;
         if current.sha256 != *expected {
             return Err(SafeOpsError::Rule(format!(
                 "{} cambió desde el movimiento: no se mueve de vuelta",
@@ -799,7 +799,7 @@ fn undo_item(
     }
 
     fs::create_dir_all(source_parent)?;
-    move_noclobber(destination, &item.source)?;
+    move_noclobber(&resolved, &item.source)?;
     journal::mark_item(conn, item.id, journal::ITEM_UNDONE, None, None, None, None)?;
     Ok(())
 }
@@ -986,14 +986,19 @@ fn rename_noclobber(source: &Path, destination: &Path) -> io::Result<()> {
 
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
         fn wide(path: &Path) -> Vec<u16> {
-            path.as_os_str()
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect()
+            let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            let text = absolute.as_os_str().to_string_lossy();
+            let prefixed = if text.starts_with(r"\\?\") || text.starts_with(r"\\.\") {
+                text.into_owned()
+            } else if let Some(rest) = text.strip_prefix(r"\\") {
+                format!(r"\\?\UNC\{rest}")
+            } else {
+                format!(r"\\?\{text}")
+            };
+            prefixed.encode_utf16().chain(std::iter::once(0)).collect()
         }
 
         let source_wide = wide(source);
@@ -1855,6 +1860,114 @@ mod tests {
         assert_eq!(fs::read_to_string(&destination).unwrap(), "editado");
         let item = &journal::list_items(&conn, result.operation_id, None).unwrap()[0];
         assert!(item.error.as_deref().unwrap().contains("cambió"));
+    }
+
+    #[test]
+    fn mueve_y_deshace_una_ruta_larga() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source_root, destination_root) = roots(dir.path());
+        let mut folder = source_root.clone();
+        for index in 0..10 {
+            folder.push(format!("segmento-largo-{index:02}-0123456789"));
+        }
+        fs::create_dir_all(&folder).unwrap();
+        let source = folder.join("archivo.txt");
+        fs::write(&source, "largo").unwrap();
+        assert!(source.to_string_lossy().len() > 260);
+        let destination = destination_root.join("archivo.txt");
+
+        let plan = make_plan(
+            &[request(&source, &destination)],
+            &(source_root.clone(), destination_root.clone()),
+        );
+        assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+        let mut conn = test_conn(dir.path());
+        let result = apply_plan(&mut conn, &plan, "move", None).unwrap();
+
+        assert_eq!(result.applied, 1, "{:?}", result.errors);
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "largo");
+
+        let undo =
+            undo_operation(&conn, result.operation_id, &[source_root, destination_root]).unwrap();
+        assert_eq!(undo.undone, 1);
+        assert_eq!(fs::read_to_string(&source).unwrap(), "largo");
+    }
+
+    #[test]
+    fn mueve_y_deshace_un_archivo_de_solo_lectura() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source_root, destination_root) = roots(dir.path());
+        let source = source_root.join("solo-lectura.txt");
+        fs::write(&source, "ro").unwrap();
+        let mut permissions = fs::metadata(&source).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&source, permissions).unwrap();
+        let destination = destination_root.join("solo-lectura.txt");
+
+        let plan = make_plan(
+            &[request(&source, &destination)],
+            &(source_root.clone(), destination_root.clone()),
+        );
+        assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+        let mut conn = test_conn(dir.path());
+        let result = apply_plan(&mut conn, &plan, "move", None).unwrap();
+
+        assert_eq!(result.applied, 1);
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "ro");
+
+        let undo =
+            undo_operation(&conn, result.operation_id, &[source_root, destination_root]).unwrap();
+        assert_eq!(undo.undone, 1);
+        assert_eq!(fs::read_to_string(&source).unwrap(), "ro");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_archivo_bloqueado_no_se_mueve_ni_se_pierde() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, OPEN_EXISTING,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let (source_root, destination_root) = roots(dir.path());
+        let source = source_root.join("bloqueado.txt");
+        fs::write(&source, "bloqueado").unwrap();
+        let destination = destination_root.join("bloqueado.txt");
+        let wide: Vec<u16> = source
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                0x8000_0000, // GENERIC_READ
+                FILE_SHARE_READ,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(handle, INVALID_HANDLE_VALUE);
+
+        let plan = make_plan(
+            &[request(&source, &destination)],
+            &(source_root.clone(), destination_root.clone()),
+        );
+        assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+        let mut conn = test_conn(dir.path());
+        let result = apply_plan(&mut conn, &plan, "move", None).unwrap();
+
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.failed, 1);
+        assert!(source.exists());
+        assert!(!destination.exists());
+        unsafe {
+            CloseHandle(handle);
+        }
     }
 
     #[test]

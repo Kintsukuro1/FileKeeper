@@ -49,7 +49,7 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-184 tests Rust, 67 checks de UI headless (incluye 390px, modo claro y nombres
+189 tests Rust, 67 checks de UI headless (incluye 390px, modo claro y nombres
 accesibles), `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
@@ -179,7 +179,8 @@ scripts/     helpers de desarrollo
 5. Toda operación aplicada queda en el journal; las que mueven archivos tienen
    vuelta atrás.
 6. La API solo responde a `127.0.0.1`, `localhost` o `[::1]`; la escritura exige
-   el token local.
+   el token local. Todas las respuestas llevan CSP, `nosniff`,
+   `frame-ancestors 'none'` y `Cache-Control: no-store`; el token no se cachea.
 7. No se sube contenido a la nube. Como mucho, se consulta un hash.
 8. No se ejecuta ni se abre ningún archivo descargado.
 
