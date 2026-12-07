@@ -68,6 +68,42 @@ async fn send(
     (status, value)
 }
 
+async fn text(app: &Router, uri: &str) -> (StatusCode, String) {
+    let request = Request::builder()
+        .uri(uri)
+        .header("host", "127.0.0.1")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tokio::test]
+async fn la_ui_sirve_el_token_y_los_assets() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let expected_token = token(&settings);
+
+    let (status, html) = text(&app, "/").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("<title>FileKeeper"));
+    assert!(html.contains("name=\"filekeeper-token\""));
+    assert!(html.contains(&expected_token));
+    assert!(!html.contains("__TOKEN__"));
+
+    let (js_status, js) = text(&app, "/static/app.js").await;
+    assert_eq!(js_status, StatusCode::OK);
+    assert!(js.contains("X-FileKeeper-Token"));
+
+    let (css_status, css) = text(&app, "/static/style.css").await;
+    assert_eq!(css_status, StatusCode::OK);
+    assert!(css.contains("color-scheme: light dark"));
+}
+
 #[tokio::test]
 async fn health_responde() {
     let dir = tempfile::tempdir().unwrap();

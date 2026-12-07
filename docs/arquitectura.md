@@ -24,8 +24,8 @@ Implementación: Python de referencia en `backend/`; el port a Rust vive en
 | `core/journal` | Persistir operaciones, items y escaneos en SQLite | Implementado con reconciliación al abrir |
 | `modules/downloads` | Organize manual: clasificación, riesgo, duplicados y colisiones. Sin watcher ni descompresión | Implementado el comando manual |
 | `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte, dry-run | Pendiente |
-| `api` | FastAPI local, JSON: journal de lectura y configuración | Implementado, solo lectura |
-| `frontend` | UI local | Pendiente |
+| `api` | Axum local: journal, escritura autenticada y UI | Implementado |
+| `frontend` | UI local en HTML/JS sin build | Implementado (Bandeja e Historial) |
 
 ## 3. Flujo de Bandeja (idea 28)
 
@@ -112,15 +112,20 @@ scans(id, root, mode, status, started_at, finished_at, files, bytes, error)
 
 Todas las rutas son locales. La API se bindea a `127.0.0.1` y valida `Host`.
 La lectura del journal es abierta; todo `POST` exige el token local que se
-genera al arrancar en `data/token` (header `X-FileKeeper-Token`).
+genera al arrancar en `data/token` (header `X-FileKeeper-Token`). La UI se sirve
+desde la misma API con el token inyectado en el HTML.
 
 Lectura:
 
 ```text
+GET  /                          # UI (Bandeja e Historial)
+GET  /static/app.js
+GET  /static/style.css
 GET  /health
 GET  /api/settings
 GET  /api/operations?limit=50&status=applied
 GET  /api/operations/{id}          # operación + items
+GET  /api/review                   # cola de Revisar
 ```
 
 Escritura (token):
@@ -136,7 +141,6 @@ Pendiente:
 ```text
 POST /api/scans                  {root, mode}
 GET  /api/scans/{id}
-GET  /api/review
 GET  /api/rules
 ```
 
@@ -178,12 +182,12 @@ entre hilos.
 
 ## 9. Decisiones pendientes
 
-- UI: React + Vite vs. HTMX. Recomendación inicial: React + Vite, servida por
-  FastAPI.
-- Empaquetado: script con `uv` vs. instalador con PyInstaller/Tauri.
-- Hash: bajo demanda vs. background. Recomendación: solo candidatos de
-  duplicados y archivos que el usuario pida verificar.
-- Cuarentena: carpeta propia con retención vs. Papelera de Windows. Recomendación:
-  carpeta propia para permitir undo real.
-- Watcher: proceso siempre activo vs. tarea programada. Recomendación: bandeja
-  manual primero, watcher después.
+- UI: HTML/JS sin build, servida por la API. Migrar a un framework solo si la
+  UI crece más allá de Bandeja e Historial.
+- Empaquetado: instalador o `.exe` único. El crate ya compila con `cargo build
+  --release`; falta el arranque conjunto de `serve` y `watch`.
+- Hash: bajo demanda vs. background. Implementado bajo demanda con cache en
+  memoria para duplicados.
+- Cuarentena: carpeta propia con retención vs. Papelera de Windows. Implementado
+  `Revisar/` con undo; el borrado definitivo no existe en v1.
+- Watcher: polling con estabilidad cada 2 s y lock de instancia.

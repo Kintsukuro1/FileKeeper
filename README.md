@@ -26,10 +26,10 @@ cargo run -- scan C:\Users\Felipe\Downloads
 ```
 
 Hoy el crate cubre inventario, reglas YAML, hashing, duplicados, journal,
-`safe_ops` (plan/apply/undo), API local con token y watcher con lock. Los
-comandos son `scan`, `organize`, `undo`, `serve` y `watch`; la API escucha en
-`127.0.0.1:8765` y usa el token de `data/token`. 108 tests, clippy y fmt
-limpios. El detalle está en `docs/roadmap.md`.
+`safe_ops` (plan/apply/undo), API local con token, watcher con lock y una UI
+en HTML/JS servida por la API. Los comandos son `scan`, `organize`, `undo`,
+`serve` y `watch`; `serve` queda en `http://127.0.0.1:8765`. 109 tests, clippy y
+fmt limpios. El detalle está en `docs/roadmap.md`.
 
 ## Estado
 

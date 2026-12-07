@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="text-scale" content="scale">
+  <meta name="filekeeper-token" content="__TOKEN__">
+  <title>FileKeeper — Bandeja e historial</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+  <header>
+    <h1>FileKeeper</h1>
+    <p class="muted">Ordena Descargas sin borrar a ciegas. Todo queda en tu equipo.</p>
+    <nav aria-label="Secciones">
+      <a href="#bandeja">Bandeja</a>
+      <a href="#historial">Historial</a>
+    </nav>
+  </header>
+
+  <main id="contenido" tabindex="-1">
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <section id="bandeja" aria-labelledby="bandeja-title">
+      <h2 id="bandeja-title">Bandeja</h2>
+      <p class="muted">Raíz vigilada: <code id="watch-root">…</code></p>
+
+      <div class="actions">
+        <button id="plan-button" type="button" class="primary">Planificar</button>
+      </div>
+
+      <div id="confirmation" class="confirmation" hidden>
+        <h3 id="confirm-title" tabindex="-1">Confirmar el plan</h3>
+        <p id="confirm-summary"></p>
+        <div class="actions">
+          <button id="confirm-apply" type="button" class="primary">Aplicar el plan</button>
+          <button id="cancel-apply" type="button">Cancelar</button>
+        </div>
+      </div>
+
+      <div id="plan-problems" class="problems" hidden>
+        <h3>Problemas del plan</h3>
+        <ul id="problems-list"></ul>
+      </div>
+
+      <div id="plan-wrapper" class="table-wrapper" role="region" aria-labelledby="plan-caption" tabindex="0" hidden>
+        <table>
+          <caption id="plan-caption">Plan de organización</caption>
+          <thead>
+            <tr>
+              <th scope="col">Archivo</th>
+              <th scope="col">Destino</th>
+              <th scope="col">Tamaño</th>
+              <th scope="col">Categoría y marcas</th>
+              <th scope="col">Avisos</th>
+            </tr>
+          </thead>
+          <tbody id="plan-body"></tbody>
+        </table>
+      </div>
+
+      <details id="skipped-details" hidden>
+        <summary id="skipped-summary"></summary>
+        <ul id="skipped-list"></ul>
+      </details>
+
+      <h3>Cola de revisión</h3>
+      <p id="review-summary" class="muted">Cargando…</p>
+      <ul id="review-list" class="review-list"></ul>
+    </section>
+
+    <section id="historial" aria-labelledby="historial-title">
+      <h2 id="historial-title">Historial</h2>
+      <p class="muted">Cada movimiento queda en el journal y se puede deshacer.</p>
+
+      <div id="history-wrapper" class="table-wrapper" role="region" aria-labelledby="history-caption" tabindex="0">
+        <table>
+          <caption id="history-caption">Operaciones registradas</caption>
+          <thead>
+            <tr>
+              <th scope="col">Operación</th>
+              <th scope="col">Tipo</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Creada</th>
+              <th scope="col">Nota</th>
+              <th scope="col">Detalle</th>
+            </tr>
+          </thead>
+          <tbody id="operations-body"></tbody>
+        </table>
+      </div>
+      <p id="history-empty" class="muted" hidden>No hay operaciones todavía.</p>
+
+      <div id="operation-detail" hidden>
+        <h3 id="detail-title" tabindex="-1">Detalle</h3>
+        <div class="table-wrapper" role="region" aria-labelledby="detail-caption" tabindex="0">
+          <table>
+            <caption id="detail-caption">Archivos de la operación</caption>
+            <thead>
+              <tr>
+                <th scope="col">Archivo</th>
+                <th scope="col">Destino</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Error</th>
+                <th scope="col">SHA-256</th>
+              </tr>
+            </thead>
+            <tbody id="detail-body"></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button id="undo-button" type="button" class="danger">Deshacer</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p class="muted">Local, sin nube. El token está en <code>data/token</code>.</p>
+  </footer>
+
+  <noscript>
+    <p class="error">Esta interfaz necesita JavaScript para funcionar.</p>
+  </noscript>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

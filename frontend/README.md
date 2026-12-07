@@ -1,16 +1,13 @@
 # Frontend
 
-Pendiente. La UI se construye cuando el núcleo de inventario, el journal y
-`safe_ops` estén probados.
-
-Propuesta: React + Vite + TypeScript, compilado a `dist/` y servido por FastAPI
-en `127.0.0.1`. No se inicializa todavía para no agregar un build vacío al repo.
+UI local en HTML + JS plano, sin build ni `node_modules`. La API de Rust sirve
+`index.html` (con el token inyectado en un `<meta>`), `app.js` y `style.css`.
 
 ## Pantallas
 
-1. **Bandeja:** carpeta vigilada, reglas, cola de revisión, historial.
-2. **Limpieza:** raíces, categorías, dry-run, detalle por ítem, confirmación.
-3. **Historial:** operaciones, items, undo.
+1. **Bandeja:** plan dry-run, confirmación con conteo, cola de revisión.
+2. **Historial:** operaciones, detalle por archivo y undo.
+3. **Limpieza:** pendiente (segunda mitad del proyecto).
 
 ## Reglas de UI
 

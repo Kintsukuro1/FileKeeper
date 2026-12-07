@@ -22,6 +22,10 @@ use crate::modules::downloads::organize::{
     OrganizeConfig, OrganizeError, OrganizePlan, keeper_map, plan_organize,
 };
 
+const INDEX_HTML: &str = include_str!("../frontend/index.html");
+const APP_JS: &str = include_str!("../frontend/app.js");
+const STYLE_CSS: &str = include_str!("../frontend/style.css");
+
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
@@ -176,6 +180,9 @@ pub fn build_app(settings: Settings) -> Result<Router, ApiError> {
     });
 
     Ok(Router::new()
+        .route("/", get(index))
+        .route("/static/app.js", get(app_js))
+        .route("/static/style.css", get(style_css))
         .route("/health", get(health))
         .route("/api/settings", get(api_settings))
         .route("/api/operations", get(list_operations))
@@ -234,6 +241,23 @@ async fn validate_host(request: Request, next: Next) -> Response {
 
 async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "app": "FileKeeper" }))
+}
+
+async fn index(State(state): State<Arc<AppState>>) -> Response {
+    let html = INDEX_HTML.replace("__TOKEN__", &state.token);
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
+}
+
+async fn app_js() -> Response {
+    static_text("application/javascript; charset=utf-8", APP_JS)
+}
+
+async fn style_css() -> Response {
+    static_text("text/css; charset=utf-8", STYLE_CSS)
+}
+
+fn static_text(content_type: &'static str, body: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, content_type)], body).into_response()
 }
 
 async fn api_settings(State(state): State<Arc<AppState>>) -> Json<Value> {

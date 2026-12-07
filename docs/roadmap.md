@@ -65,7 +65,7 @@ spec ejecutable hasta paridad; no se toca mientras tanto.
 - [x] CLI `organize` con dry-run y `undo`.
 - [x] API local con token y endpoints de lectura/escritura.
 - [x] Watcher con índice de hashes en memoria.
-- [ ] UI.
+- [x] UI.
 - [ ] Retirar `backend/` Python.
 
 ## Regla de avance
