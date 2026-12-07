@@ -77,15 +77,14 @@ Verificado localmente:
 - [x] Extracción real ZIP/7z/RAR y clasificación del contenido.
 - [x] CSP/token, rutas largas, solo lectura y archivos bloqueados.
 - [x] Docker real, volúmenes locales y advertencia de solo lectura.
+- [x] CI de GitHub Actions verde (run `47936227805`).
 - [x] Guía de uso y notas de versión 0.1.0.
 
 Pendiente de entorno externo (comandos en
 [`docs/verificacion-manual.md`](verificacion-manual.md)):
 
-- [ ] CI en GitHub Actions.
 - [ ] Instalador en VM Windows limpia.
 - [ ] Recorrido manual con Narrator/NVDA.
-
 ## Port a Rust (completo)
 
 La app quedó en Rust (`Cargo.toml` + `src/`). El Python de `backend/` se retiró;

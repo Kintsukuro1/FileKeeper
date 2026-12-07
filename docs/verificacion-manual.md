@@ -5,11 +5,15 @@ desarrollo: remoto/CI, una VM limpia y un lector de pantalla humano. Docker real
 ya se verificó localmente; los comandos de abajo permiten repetirlo.
 
 Estado local ya verificado: 192 tests Rust, 68 checks de UI headless,
-clippy/fmt, instalador local, extracción real ZIP/7z/RAR, headers de API, rutas
-largas, solo lectura, archivos bloqueados, placeholders de OneDrive, zoom 200% y
-Docker Desktop 4.94.0 / engine 29.8.2.
+clippy/fmt, instalador local, CI de GitHub Actions, extracción real ZIP/7z/RAR,
+headers de API, rutas largas, solo lectura, archivos bloqueados, placeholders de
+OneDrive, zoom 200% y Docker Desktop 4.94.0 / engine 29.8.2.
 
 ## 1. CI en GitHub Actions
+
+Verificado el 2026-12-07: run `47936227805` en `main`, conclusión `success`
+(incluye Rust tests, UI E2E, instalador y smoke test). Los comandos siguientes
+sirven para repetirlo.
 
 Requiere un repositorio remoto. GitHub CLI es opcional.
 
@@ -188,7 +192,7 @@ En el Historial, abrir la operación y comprobar:
 
 ## 6. Checklist de cierre
 
-- [ ] CI verde.
+- [x] CI verde (`47936227805`).
 - [ ] Instalador probado en VM limpia.
 - [x] Docker real probado (Docker Desktop 4.94.0 / engine 29.8.2).
 - [ ] Narrator/NVDA probado.

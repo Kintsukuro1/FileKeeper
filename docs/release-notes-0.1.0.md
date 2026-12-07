@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-07
-- **Commit:** `cdc1901b010c1146fc18056b6464cb64d12b5726`
+- **Commit:** `f648517a0e199224b3603a3c6d443912312edbd4`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 5.358.265 bytes
-- **SHA-256:** `AD0D5B3211D073D9A6C284FAB0E00BD20082539F863A5AFC5AE65260768E092E`
+- **Tamaño:** 5.357.069 bytes
+- **SHA-256:** `B2DDF297DAAC33CD832A3FB84DFBB6E145029FB19DE0E7CD4A5BF574519A0023`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -61,6 +61,7 @@ los datos y las operaciones reversibles antes de una publicación.
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
 | Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
+| CI GitHub Actions | verde: run `47936227805` |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |
 | Extracción real ZIP/7z/RAR | OK, con contenido clasificado y undo |
 | Headers de API | verificados contra el binario release |
@@ -68,7 +69,7 @@ los datos y las operaciones reversibles antes de una publicación.
 
 Pendiente de un entorno externo:
 
-- CI en GitHub Actions y instalador en VM limpia.
+- Instalador en VM limpia.
 - Recorrido manual con Narrator/NVDA.
 
 Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
@@ -127,7 +128,7 @@ Ver [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) y
 
 ## Checklist antes de publicar
 
-- [ ] Ejecutar el workflow de CI en GitHub Actions.
+- [x] Ejecutar el workflow de CI en GitHub Actions.
 - [ ] Probar el instalador en una VM Windows limpia.
 - [x] Repetir la prueba de Docker con Docker Desktop activo.
 - [ ] Recorrer la UI con Narrator o NVDA.

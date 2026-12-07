@@ -53,7 +53,8 @@ Implementación en Rust (un solo crate; sin Python ni Node):
   Setup con autoarranque opcional.
 
 192 tests Rust, 68 checks de UI headless (incluye 390px, zoom 200%, modo claro y
-nombres accesibles), `cargo clippy -D warnings` y `cargo fmt --check` limpios.
+nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI de
+GitHub Actions limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
 retención. No hay borrado directo: lo que no se clasifica va a `Revisar/`.
