@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod duplicates;
 pub mod hashing;
 pub mod inventory;

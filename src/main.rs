@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use filekeeper::config::{Settings, settings_file_is_valid};
+use filekeeper::core::archive;
 use filekeeper::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, scan};
 use filekeeper::core::journal;
 use filekeeper::core::rules::{Rules, classify, load_rules};
@@ -74,6 +75,13 @@ enum Command {
         #[arg(long)]
         confirm: bool,
     },
+    /// Extrae un ZIP validando zip-slip, symlinks y límites.
+    Unpack {
+        archive: PathBuf,
+        /// Carpeta de salida. Default: nombre del ZIP sin extensión.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Borra definitivamente archivos de cuarentena más viejos que N días.
     QuarantinePurge {
         #[arg(long, default_value_t = 30)]
@@ -136,6 +144,7 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
         Command::Undo { operation_id, root } => undo(operation_id, root),
         Command::Backup { output } => backup(output),
         Command::Restore { from, confirm } => restore(from, confirm),
+        Command::Unpack { archive, output } => unpack(archive, output),
         Command::QuarantinePurge { days, confirm } => quarantine_purge(days, confirm),
         Command::Serve { port } => serve(port),
         Command::Start { port, tray } => start(port, tray),
@@ -311,6 +320,26 @@ fn quarantine_purge(days: u64, confirm: bool) -> Result<u8, Box<dyn Error>> {
         report.files,
         format_bytes(report.bytes),
         report.batches
+    );
+    Ok(0)
+}
+
+fn unpack(archive_path: PathBuf, output: Option<PathBuf>) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    if !settings.unpack_archives {
+        eprintln!(
+            "La extracción ZIP está desactivada. Activá unpack_archives o \
+             FILEKEEPER_UNPACK_ARCHIVES=1."
+        );
+        return Ok(1);
+    }
+    let output = output.unwrap_or_else(|| archive_path.with_extension(""));
+    let report = archive::extract_zip(&archive_path, &output)?;
+    println!(
+        "Extraído en {}: {} archivos, {}",
+        report.output.display(),
+        report.files,
+        format_bytes(report.bytes)
     );
     Ok(0)
 }

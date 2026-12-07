@@ -31,6 +31,7 @@ impl Env {
             .env("FILEKEEPER_DB_PATH", self.data.join("fk.db"))
             .env("FILEKEEPER_DOWNLOADS_ROOT", &self.downloads)
             .env("FILEKEEPER_RULES_PATH", self.data.join("rules.yaml"))
+            .env("FILEKEEPER_UNPACK_ARCHIVES", "1")
             .output()
             .unwrap()
     }
@@ -322,6 +323,33 @@ fn restore_vuelve_al_estado_del_backup() {
     assert!(!missing.status.success());
     let first = env.run(&["undo", "1"]);
     assert!(first.status.success(), "{}", combined(&first));
+}
+
+#[test]
+fn unpack_extrae_zip_en_directorio_nuevo() {
+    use std::io::Write;
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
+
+    let env = Env::new();
+    let archive = env.downloads.join("paquete.zip");
+    let file = fs::File::create(&archive).unwrap();
+    let mut zip = ZipWriter::new(file);
+    zip.start_file("docs/hola.txt", SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"hola").unwrap();
+    zip.finish().unwrap();
+    let output = env.data.join("salida");
+
+    let result = env.run(&[
+        "unpack",
+        archive.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+    ]);
+
+    assert!(result.status.success(), "{}", combined(&result));
+    assert_eq!(fs::read(output.join("docs/hola.txt")).unwrap(), b"hola");
 }
 
 #[test]

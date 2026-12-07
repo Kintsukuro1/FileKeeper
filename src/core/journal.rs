@@ -903,6 +903,7 @@ mod tests {
             stable_seconds: 3,
             duplicate_policy: Default::default(),
             suspicious_policy: Default::default(),
+            unpack_archives: false,
             settings_path: dir.path().join("settings.json"),
         };
         let destination = dir.path().join("destino.txt");

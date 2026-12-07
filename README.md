@@ -39,11 +39,13 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Cuarentena reversible para los ítems elegidos, con undo desde el historial,
   protección de la última copia y purga explícita por retención.
 - MIME por contenido como fallback cuando la extensión no alcanza.
+- Extracción ZIP segura y manual (zip-slip, symlinks y límites), desactivada
+  por defecto con `unpack_archives`.
 - Watcher con heartbeat y pausa/reanudación compartida.
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-156 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
+162 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
 `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
@@ -89,6 +91,16 @@ retención):
 ```powershell
 .\target\release\filekeeper.exe quarantine-purge --days 30 --confirm
 ```
+
+Extracción ZIP segura (requiere `unpack_archives=true` en `settings.json` o
+`FILEKEEPER_UNPACK_ARCHIVES=1`):
+
+```powershell
+.\target\release\filekeeper.exe unpack paquete.zip --output .\paquete
+```
+
+La extracción rechaza rutas absolutas, `..`, symlinks, destinos existentes y
+archivos que superen los límites de seguridad.
 
 También se pueden separar las piezas, por ejemplo para depurar:
 

@@ -54,6 +54,7 @@ const stableInput = document.getElementById("stable-input");
 const duplicatePolicy = document.getElementById("duplicate-policy");
 const suspiciousPolicy = document.getElementById("suspicious-policy");
 const recursiveInput = document.getElementById("recursive-input");
+const unpackArchives = document.getElementById("unpack-archives");
 const settingsNote = document.getElementById("settings-note");
 const settingsEffective = document.getElementById("settings-effective");
 const rulesPath = document.getElementById("rules-path");
@@ -517,6 +518,7 @@ function fillSettings(settings) {
   duplicatePolicy.value = settings.duplicate_policy ?? "review";
   suspiciousPolicy.value = settings.suspicious_policy ?? "review";
   recursiveInput.checked = Boolean(settings.recursive);
+  unpackArchives.checked = Boolean(settings.unpack_archives);
   planRecursive.checked = Boolean(settings.recursive);
 
   const locked = settings.env_locked ?? {};
@@ -528,6 +530,7 @@ function fillSettings(settings) {
     [duplicatePolicy, "duplicate_policy"],
     [suspiciousPolicy, "suspicious_policy"],
     [recursiveInput, "recursive"],
+    [unpackArchives, "unpack_archives"],
   ]) {
     input.disabled = Boolean(locked[key]);
     input.title = locked[key] ? "Fijado por una variable de entorno" : "";
@@ -1124,6 +1127,7 @@ settingsForm.addEventListener("submit", (event) => {
         stable_seconds: Number(stableInput.value),
         duplicate_policy: duplicatePolicy.value,
         suspicious_policy: suspiciousPolicy.value,
+        unpack_archives: unpackArchives.checked,
       },
       true,
     );

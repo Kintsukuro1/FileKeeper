@@ -233,6 +233,8 @@ struct SettingsRequest {
     duplicate_policy: Option<Policy>,
     #[serde(default)]
     suspicious_policy: Option<Policy>,
+    #[serde(default)]
+    unpack_archives: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -552,6 +554,7 @@ fn settings_json(settings: &Settings, config: &OrganizeConfig) -> Value {
         "stable_seconds": config.stable_seconds,
         "duplicate_policy": config.duplicate_policy,
         "suspicious_policy": config.suspicious_policy,
+        "unpack_archives": config.unpack_archives,
         "rules_path": settings.rules_path.to_string_lossy(),
         "settings_path": settings.settings_path.to_string_lossy(),
         "rules_error": config.rules_error,
@@ -563,6 +566,7 @@ fn settings_json(settings: &Settings, config: &OrganizeConfig) -> Value {
             "stable_seconds": env_locked("FILEKEEPER_STABLE_SECONDS"),
             "duplicate_policy": env_locked("FILEKEEPER_DUPLICATE_POLICY"),
             "suspicious_policy": env_locked("FILEKEEPER_SUSPICIOUS_POLICY"),
+            "unpack_archives": env_locked("FILEKEEPER_UNPACK_ARCHIVES"),
         },
     })
 }
@@ -871,6 +875,7 @@ async fn update_settings(
     }
     let duplicate_policy = body.duplicate_policy.unwrap_or(current.duplicate_policy);
     let suspicious_policy = body.suspicious_policy.unwrap_or(current.suspicious_policy);
+    let unpack_archives = body.unpack_archives.unwrap_or(current.unpack_archives);
 
     if env_locked("FILEKEEPER_RECURSIVE") && recursive != current.recursive {
         return Err(ApiError::bad_request(
@@ -894,6 +899,12 @@ async fn update_settings(
     {
         return Err(ApiError::bad_request(
             "La política de sospechosos está fijada por FILEKEEPER_SUSPICIOUS_POLICY. \
+             Quitá esa variable de entorno para cambiarla desde la UI.",
+        ));
+    }
+    if env_locked("FILEKEEPER_UNPACK_ARCHIVES") && unpack_archives != current.unpack_archives {
+        return Err(ApiError::bad_request(
+            "La extracción ZIP está fijada por FILEKEEPER_UNPACK_ARCHIVES. \
              Quitá esa variable de entorno para cambiarla desde la UI.",
         ));
     }
@@ -937,6 +948,7 @@ async fn update_settings(
     updated.stable_seconds = stable_seconds;
     updated.duplicate_policy = duplicate_policy;
     updated.suspicious_policy = suspicious_policy;
+    updated.unpack_archives = unpack_archives;
     let config = OrganizeConfig::from_settings(&updated, None);
     let mut organize = state
         .organize
@@ -952,6 +964,7 @@ async fn update_settings(
             stable_seconds,
             duplicate_policy,
             suspicious_policy,
+            unpack_archives,
         },
     )
     .map_err(ApiError::from_io)?;

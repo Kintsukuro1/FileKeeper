@@ -28,6 +28,7 @@ struct SettingsFile {
     stable_seconds: Option<u64>,
     duplicate_policy: Option<Policy>,
     suspicious_policy: Option<Policy>,
+    unpack_archives: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +43,7 @@ pub struct Settings {
     pub stable_seconds: u64,
     pub duplicate_policy: Policy,
     pub suspicious_policy: Policy,
+    pub unpack_archives: bool,
     pub settings_path: PathBuf,
 }
 
@@ -74,6 +76,9 @@ impl Settings {
         let suspicious_policy = env_policy("FILEKEEPER_SUSPICIOUS_POLICY")
             .or(file.suspicious_policy)
             .unwrap_or_default();
+        let unpack_archives = env_bool("FILEKEEPER_UNPACK_ARCHIVES")
+            .or(file.unpack_archives)
+            .unwrap_or(false);
         let db_path = env_path("FILEKEEPER_DB_PATH", data_dir.join("filekeeper.db"));
         let rules_path = env_path("FILEKEEPER_RULES_PATH", data_dir.join("rules.yaml"));
 
@@ -88,6 +93,7 @@ impl Settings {
             stable_seconds,
             duplicate_policy,
             suspicious_policy,
+            unpack_archives,
             settings_path,
         }
     }
@@ -102,6 +108,7 @@ pub struct SettingsUpdate {
     pub stable_seconds: u64,
     pub duplicate_policy: Policy,
     pub suspicious_policy: Policy,
+    pub unpack_archives: bool,
 }
 
 /// Persiste los campos editables; el resto se deriva al arrancar.
@@ -116,6 +123,7 @@ pub fn write_settings_file(path: &Path, update: &SettingsUpdate) -> io::Result<(
         stable_seconds: Some(update.stable_seconds),
         duplicate_policy: Some(update.duplicate_policy),
         suspicious_policy: Some(update.suspicious_policy),
+        unpack_archives: Some(update.unpack_archives),
     };
     let parent = path
         .parent()
@@ -209,6 +217,7 @@ mod tests {
             stable_seconds: 7,
             duplicate_policy: Policy::Keep,
             suspicious_policy: Policy::Review,
+            unpack_archives: true,
         };
 
         write_settings_file(&path, &update).unwrap();
@@ -222,5 +231,6 @@ mod tests {
         assert_eq!(saved.stable_seconds, Some(7));
         assert_eq!(saved.duplicate_policy, Some(Policy::Keep));
         assert_eq!(saved.suspicious_policy, Some(Policy::Review));
+        assert_eq!(saved.unpack_archives, Some(true));
     }
 }

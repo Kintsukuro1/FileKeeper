@@ -24,6 +24,7 @@ fn settings(dir: &Path) -> Settings {
         stable_seconds: 3,
         duplicate_policy: Default::default(),
         suspicious_policy: Default::default(),
+        unpack_archives: false,
         settings_path: dir.join("settings.json"),
     }
 }
