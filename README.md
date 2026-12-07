@@ -3,6 +3,9 @@
 Aplicación local para ordenar descargas y limpiar disco sin borrar a ciegas.
 Nace de las ideas 28 y 29 de `Desktop/ideas.md`.
 
+Guía de uso: [docs/guia-uso.md](docs/guia-uso.md). Notas de la versión
+0.1.0: [docs/release-notes-0.1.0.md](docs/release-notes-0.1.0.md).
+
 ## Una app, dos módulos
 
 - **Bandeja** (idea 28): clasifica Descargas, detecta duplicados, manda los
@@ -197,5 +200,7 @@ MIT. Las dependencias de extracción 7z/RAR tienen avisos adicionales; ver
 - `docs/especificaciones/28-descargas.md`
 - `docs/especificaciones/29-limpieza.md`
 - `docs/roadmap.md`
+- `docs/guia-uso.md`
+- `docs/release-notes-0.1.0.md`
 - `docs/verificacion-manual.md`
 - `frontend/README.md`

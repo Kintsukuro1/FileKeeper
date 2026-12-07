@@ -62,8 +62,28 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Script de instalador Inno Setup (compilado y smoke test local/CI).
 - [x] Ejecutable único (`cargo build --release`).
 - [x] Backup y restore de la base.
-- [ ] Documentación de uso (más allá del README).
-- [ ] Prueba de desinstalación limpia.
+- [x] Documentación de uso (`docs/guia-uso.md`).
+- [x] Notas de versión 0.1.0 y checksum del instalador.
+- [x] Release candidate 0.1.0 preparado localmente.
+- [ ] Prueba de desinstalación limpia en VM.
+
+## Verificación de la release candidate
+
+Verificado localmente:
+
+- [x] `cargo test`, clippy, fmt y UI E2E.
+- [x] Instalador compila, instala, responde `--version` y desinstala limpio.
+- [x] Extracción real ZIP/7z/RAR y clasificación del contenido.
+- [x] CSP, token, rutas largas, solo lectura y archivos bloqueados.
+- [x] Guía de uso y notas de versión 0.1.0.
+
+Pendiente de entorno externo (comandos en
+[`docs/verificacion-manual.md`](verificacion-manual.md)):
+
+- [ ] CI en GitHub Actions.
+- [ ] Instalador en VM Windows limpia.
+- [ ] Docker con daemon real.
+- [ ] Recorrido manual con Narrator/NVDA.
 
 ## Port a Rust (completo)
 
