@@ -12,7 +12,7 @@
 - [x] Hash SHA-256 en streaming.
 - [ ] Reporte JSON/Markdown.
 - [x] `safe_ops` con plan, apply y undo.
-- [x] Journal integrado en la API (lectura; escritura espera el token).
+- [x] Journal integrado en la API (lectura y escritura autenticada).
 
 ## Fase 1 — Bandeja (28)
 
@@ -20,9 +20,9 @@
 - [x] Reglas de destino y colisiones.
 - [x] Detección de duplicados.
 - [x] Cuarentena de sospechosos (a `Revisar/Sospechosos`; sin retención propia todavía).
-- [ ] Watcher con debounce.
+- [x] Watcher con polling y estabilidad de tamaño (sin `watchdog`).
 - [ ] Descompresión segura.
-- [ ] Reglas editables.
+- [x] Reglas editables en YAML (`data/rules.yaml`).
 - [x] Tests de integración con carpeta temporal.
 
 ## Fase 2 — Limpieza (29)
@@ -38,26 +38,26 @@
 
 ## Fase 3 — UI
 
-- [ ] React + Vite.
-- [ ] Pantalla Bandeja: reglas, cola de revisión, historial.
+- [x] UI HTML/JS sin build (servida por la API).
+- [x] Pantalla Bandeja: plan, confirmación, cola de revisión.
 - [ ] Pantalla Limpieza: escaneo, categorías, dry-run, confirmación.
-- [ ] Pantalla Historial: operaciones y undo.
+- [x] Pantalla Historial: operaciones, detalle por archivo y undo.
 - [x] Token local para la API (escritura autenticada; la UI lo recibe en la página).
-- [ ] Accesibilidad y teclado.
+- [x] Accesibilidad y teclado (básica: landmarks, foco visible, tablas semánticas,
+  regiones live; falta auditoría con lector de pantalla).
 
 ## Fase 4 — Empaquetado
 
-- [ ] Script de arranque para Windows.
+- [x] Script de arranque para Windows (`scripts/dev.ps1`).
 - [ ] Backup de la base SQLite.
-- [ ] Instalador o ejecutable.
-- [ ] Documentación de uso.
+- [x] Ejecutable único (`cargo build --release`).
+- [ ] Documentación de uso (más allá del README).
 - [ ] Prueba de restauración y desinstalación limpia.
 
-## Port a Rust (en curso)
+## Port a Rust (completo)
 
-La app se migra a Rust (`Cargo.toml` + `src/`) para distribuir un solo `.exe` y
-usar APIs nativas de Windows. El Python de `backend/` queda como referencia y
-spec ejecutable hasta paridad; no se toca mientras tanto.
+La app quedó en Rust (`Cargo.toml` + `src/`). El Python de `backend/` se retiró;
+su historia sigue en git.
 
 - [x] Crate base, inventario, reglas YAML, hashing y duplicados.
 - [x] CLI `scan`.
@@ -66,7 +66,7 @@ spec ejecutable hasta paridad; no se toca mientras tanto.
 - [x] API local con token y endpoints de lectura/escritura.
 - [x] Watcher con índice de hashes en memoria.
 - [x] UI.
-- [ ] Retirar `backend/` Python.
+- [x] Retirar `backend/` Python.
 
 ## Regla de avance
 

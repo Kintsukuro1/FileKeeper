@@ -9,8 +9,8 @@ clasifica y, si hay una operación, la valida y la registra.
 Eso permite compartir todo lo delicado: allowlist de raíces, política de no
 sobrescribir, journal y vuelta atrás. Los módulos solo agregan reglas de negocio.
 
-Implementación: Python de referencia en `backend/`; el port a Rust vive en
-`src/` (crate `filekeeper`) y se lleva el mismo diseño.
+Implementación: Rust en `src/` (crate `filekeeper`) y UI en `frontend/`,
+servida por la misma API.
 
 ## 2. Componentes
 
@@ -29,7 +29,7 @@ Implementación: Python de referencia en `backend/`; el port a Rust vive en
 
 ## 3. Flujo de Bandeja (idea 28)
 
-1. `watchdog` observa la raíz de descargas.
+1. El watcher (polling con estabilidad de tamaño) observa la raíz de descargas.
 2. Ignora archivos temporales (`.crdownload`, `.part`, `.partial`, `.tmp`,
    `.download`, `.opdownload`) y espera a que el tamaño se estabilice.
 3. Clasifica por extensión/MIME y calcula marcas de riesgo.

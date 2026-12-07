@@ -1,11 +1,18 @@
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$backend = Join-Path $projectRoot "backend"
+$exe = Join-Path $projectRoot "target\debug\filekeeper.exe"
 
-Push-Location $backend
+Push-Location $projectRoot
 try {
-    uv run uvicorn filekeeper.main:app --reload --port 8765
+    cargo build
+    $serve = Start-Process -FilePath $exe -ArgumentList "serve" -PassThru -NoNewWindow
+    try {
+        & $exe watch
+    }
+    finally {
+        Stop-Process -Id $serve.Id -Force -ErrorAction SilentlyContinue
+    }
 }
 finally {
     Pop-Location

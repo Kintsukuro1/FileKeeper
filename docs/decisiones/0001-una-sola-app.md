@@ -23,15 +23,15 @@ duplican inventario, reglas, journal, capa de seguridad, UI e historial.
 Un solo proyecto, `filekeeper`, con dos módulos de negocio y un núcleo común.
 
 ```text
-backend/src/filekeeper/
-  core/            inventario, reglas, safe_ops, journal
+src/
+  core/            inventario, reglas, safe_ops, journal, hashing, duplicados
   modules/downloads/   Bandeja (28)
-  modules/cleanup/     Limpieza (29)
-  api/             FastAPI
+  modules/cleanup/     Limpieza (29) — pendiente
+  api.rs           API local + UI (frontend/)
 ```
 
-Los módulos no se importan entre sí. Ambos usan `core`. La UI tiene dos modos,
-Bandeja y Limpieza, más un historial compartido.
+Los módulos no se importan entre sí. Ambos usan `core`. La UI tiene dos modos
+implementados, Bandeja e Historial; Limpieza queda para la segunda mitad.
 
 ## Alternativas consideradas
 

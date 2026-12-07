@@ -1,7 +1,5 @@
-//! Núcleo de FileKeeper: inventario, reglas, hashing y duplicados.
-//!
-//! Nada de este crate mueve ni borra archivos todavía. `safe_ops` y el journal
-//! vienen en la siguiente etapa del port, con los tests de Python como contrato.
+//! FileKeeper: núcleo de inventario, reglas, hashing, duplicados, journal y
+//! operaciones seguras. La API y la UI viven en `api` y `frontend/`.
 
 pub mod api;
 pub mod config;
