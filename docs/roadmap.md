@@ -58,7 +58,7 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Script de arranque para Windows (`scripts/dev.ps1`).
 - [x] Arranque conjunto de API y watcher (`filekeeper start`).
 - [x] Icono de bandeja, pausa/reanudación y autoarranque opcional.
-- [x] Script de instalador Inno Setup.
+- [x] Script de instalador Inno Setup (compilado y smoke test local/CI).
 - [x] Ejecutable único (`cargo build --release`).
 - [x] Backup y restore de la base.
 - [ ] Documentación de uso (más allá del README).

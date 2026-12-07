@@ -6,7 +6,7 @@
 AppId={{7D6C4F5E-3E8C-4C55-9E3B-6F4D8D2B7A11}
 AppName={#AppName}
 AppVersion={#AppVersion}
-DefaultDirName={localappdata}\FileKeeper
+DefaultDirName={localappdata}\Programs\FileKeeper
 DefaultGroupName={#AppName}
 OutputDir=..\dist
 OutputBaseFilename=FileKeeper-{#AppVersion}-setup
@@ -34,7 +34,7 @@ Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "star
 Filename: "{app}\{#AppExe}"; Parameters: "start --tray"; Description: "Abrir {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#AppExe} /F"; Flags: runhidden skipifdoesntexist
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#AppExe} /F"; Flags: runhidden skipifdoesntexist; RunOnceId: "FileKeeperStop"
 
 [UninstallDelete]
 ; Los datos del usuario (LocalAppData) no se borran por defecto.

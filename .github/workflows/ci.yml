@@ -40,3 +40,27 @@ jobs:
           name: ui-e2e
           path: target\ui-e2e
           if-no-files-found: ignore
+
+      - name: Install Inno Setup
+        run: >-
+          winget install --id JRSoftware.InnoSetup -e --silent
+          --accept-package-agreements --accept-source-agreements
+
+      - name: Build installer
+        shell: powershell
+        run: |
+          $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "No se encontró ISCC" }
+          & $iscc scripts\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falló" }
+
+      - name: Installer smoke test
+        shell: powershell
+        run: .\scripts\test-installer.ps1
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist\FileKeeper-0.1.0-setup.exe
+          if-no-files-found: error

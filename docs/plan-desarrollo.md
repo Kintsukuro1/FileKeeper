@@ -62,7 +62,7 @@ checks de UI headless.
 | M1.1 Configuración | Completo | Destino, revisión, estabilidad y políticas |
 | M1.2 Reglas | Completo | Editor con validación y backup |
 | M1.3 Revisión | Completo | Procedencia y keeper |
-| M1.4 Escritorio | Completo con límite | Tray y proceso probados; instalador Inno sin compilar en esta máquina |
+| M1.4 Escritorio | Completo con límite | Instalador compilado y smoke test local; VM limpia queda en CI |
 | M1.5 Datos/ops | Completo | Versión de esquema, backup, restore y log |
 | M1.6 CI/UI | Completo | Harness versionado y workflow |
 | M2.1 Jobs | Completo | Plan, apply y escaneos cancelables con progreso |

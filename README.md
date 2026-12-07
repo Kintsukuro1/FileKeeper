@@ -46,8 +46,8 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 156 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
 `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
-La Limpieza ya tiene escaneo dry-run y reporte. Todavía no hay borrado ni
-cuarentena: lo que no se clasifica va a `Revisar/`.
+La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
+retención. No hay borrado directo: lo que no se clasifica va a `Revisar/`.
 
 ## Requisitos
 
@@ -105,11 +105,12 @@ El instalador se genera con Inno Setup 6:
 cargo build --release
 iscc scripts\installer.iss
 # salida: dist\FileKeeper-0.1.0-setup.exe
+.\scripts\test-installer.ps1
 ```
 
-El instalador copia el ejecutable a `%LOCALAPPDATA%\FileKeeper`, crea accesos
-directos y ofrece iniciar con Windows. Desinstalar no borra los datos del
-usuario por defecto.
+El instalador copia el ejecutable a `%LOCALAPPDATA%\Programs\FileKeeper`, crea
+accesos directos y ofrece iniciar con Windows. Los datos quedan en
+`%LOCALAPPDATA%\FileKeeper`; desinstalar no los borra por defecto.
 
 La raíz vigilada y el modo recursivo se cambian desde **Configuración** en la UI
 (o con `FILEKEEPER_DOWNLOADS_ROOT` / `FILEKEEPER_RECURSIVE`). Si usás esas
