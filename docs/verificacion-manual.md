@@ -4,9 +4,10 @@ Estas comprobaciones requieren un entorno que no está disponible en la sesión 
 desarrollo: daemon Docker real, remoto/CI, una VM limpia y un lector de pantalla
 humano. Los comandos quedan listos para ejecutarlos.
 
-Estado local ya verificado: 189 tests Rust, 67 checks de UI headless,
+Estado local ya verificado: 190 tests Rust, 68 checks de UI headless,
 clippy/fmt, instalador local, extracción real ZIP/7z/RAR, headers de API, rutas
-largas, solo lectura y archivos bloqueados.
+largas, solo lectura, archivos bloqueados, placeholders de OneDrive y zoom
+200%.
 
 ## 1. CI en GitHub Actions
 

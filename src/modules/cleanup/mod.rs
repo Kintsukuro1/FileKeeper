@@ -212,10 +212,15 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
 
     let mut warnings = accumulator.warnings;
     if accumulator.skipped_links > 0 {
-        warnings.push(format!(
-            "{} links o junctions omitidos",
-            accumulator.skipped_links
-        ));
+        let text = if accumulator.skipped_links == 1 {
+            "1 link, junction o placeholder de OneDrive omitido".to_string()
+        } else {
+            format!(
+                "{} links, junctions o placeholders de OneDrive omitidos",
+                accumulator.skipped_links
+            )
+        };
+        warnings.push(text);
     }
     if accumulator.skipped_system > 0 {
         warnings.push(format!(
@@ -548,6 +553,51 @@ mod tests {
         assert_eq!(report.duplicates.len(), 1);
         assert_eq!(report.duplicate_bytes, 5);
         assert_eq!(report.duplicates[0].copies.len(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn omite_y_cuenta_junctions_y_placeholders() {
+        use std::process::{Command, Stdio};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let target = dir.path().join("target");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("real.txt"), "x").unwrap();
+        let link = root.join("OneDrive-placeholder");
+        let created = Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&target)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if !created {
+            return;
+        }
+
+        let report = scan(
+            &context(),
+            &CleanupOptions {
+                root,
+                include_duplicates: false,
+                include_docker: false,
+                max_files: 100,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(report.files, 0);
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("placeholder de OneDrive"))
+        );
     }
 
     #[test]

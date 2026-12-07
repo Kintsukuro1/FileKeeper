@@ -52,8 +52,8 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-189 tests Rust, 67 checks de UI headless (incluye 390px, modo claro y nombres
-accesibles), `cargo clippy -D warnings` y `cargo fmt --check` limpios.
+190 tests Rust, 68 checks de UI headless (incluye 390px, zoom 200%, modo claro y
+nombres accesibles), `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
 retención. No hay borrado directo: lo que no se clasifica va a `Revisar/`.

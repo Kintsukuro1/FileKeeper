@@ -52,7 +52,8 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Historial paginado, vista previa de lotes grandes y errores por archivo.
 - [x] Token local para la API (escritura autenticada; la UI lo recibe en la página).
 - [x] Accesibilidad y teclado (landmarks, foco visible, tablas semánticas,
-  regiones live y nombres accesibles automatizados; falta lector de pantalla manual).
+  regiones live, nombres accesibles automatizados y zoom 200%; falta lector de
+  pantalla manual).
 
 ## Fase 4 — Empaquetado
 

@@ -476,6 +476,27 @@ async function main() {
     check("sin overflow horizontal en 390px", overflow <= 2);
     await screenshot("09-mobile-claro.png");
 
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 640,
+      height: 450,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    await navigate();
+    const zoomOverflow = await evaluate(
+      "document.documentElement.scrollWidth - window.innerWidth",
+    );
+    check("sin overflow horizontal con zoom 200%", zoomOverflow <= 2);
+    await screenshot("09b-zoom-200.png");
+
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await navigate();
+
     await cdp.send("Accessibility.enable");
     const tree = await cdp.send("Accessibility.getFullAXTree");
     const interactiveRoles = new Set([

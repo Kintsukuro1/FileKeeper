@@ -3,8 +3,8 @@
 - **Fecha:** 2026-12-07
 - **Commit:** `5ace8ee564eb90c8643e6636de32eefb5b45ef65`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 5.356.016 bytes
-- **SHA-256:** `8C97704BE50C965C4341B1955A6A6A2441FA3F55AD754CE0EAD07818DF1C7E82`
+- **Tamaño:** 5.356.560 bytes
+- **SHA-256:** `80E8C4A876E1085DE50261B13D5E8F3B75A1DF17423A6E7107904B6E4A0D9C1E`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -27,6 +27,8 @@ los datos y las operaciones reversibles antes de una publicación.
   contenido y undo.
 - Rechazo de zip-slip, symlinks/hardlinks, cifrado, multi-volumen y nombres
   reservados; los rechazos van a `Revisar/`.
+- Placeholders de OneDrive, links y junctions se omiten y cuentan; no se
+  hidratan.
 
 ### Limpieza
 
@@ -47,15 +49,17 @@ los datos y las operaciones reversibles antes de una publicación.
 - Operaciones atómicas con journal, reconciliación al arrancar, sin
   sobrescritura y con soporte de rutas largas, solo lectura y archivos
   bloqueados.
+- UI responsive hasta 390 px y zoom 200 %, modo claro y nombres accesibles
+  automatizados.
 
 ## Verificación de esta build
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 189 tests: 115 lib + 50 API + 24 CLI |
+| `cargo test` | 190 tests: 116 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
-| UI E2E headless | 67 checks, 0 fallos |
+| UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |
 | Extracción real ZIP/7z/RAR | OK, con contenido clasificado y undo |
 | Headers de API | verificados contra el binario release |
