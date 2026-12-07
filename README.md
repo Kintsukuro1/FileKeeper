@@ -40,13 +40,14 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Cuarentena reversible para los ítems elegidos, con undo desde el historial,
   protección de la última copia y purga explícita por retención.
 - MIME por contenido como fallback cuando la extensión no alcanza.
-- Extracción ZIP segura, manual y automática con `unpack_archives`; el undo
-  restaura el ZIP y borra la carpeta extraída. Desactivada por defecto.
+- Extracción segura de ZIP, 7z y RAR, manual y automática con `unpack_archives`;
+  el undo restaura el archivo y borra la carpeta extraída. Desactivada por defecto.
+  Rechaza cifrados, multi-volumen, enlaces y códecs no soportados.
 - Watcher con heartbeat y pausa/reanudación compartida.
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-168 tests Rust, 65 checks de UI headless (incluye 390px, modo claro y nombres
+180 tests Rust, 65 checks de UI headless (incluye 390px, modo claro y nombres
 accesibles), `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
@@ -55,7 +56,7 @@ retención. No hay borrado directo: lo que no se clasifica va a `Revisar/`.
 ## Requisitos
 
 - Windows 10/11.
-- Rust 1.85+ con toolchain MSVC (`rustup default stable-msvc`).
+- Rust 1.97.1+ con toolchain MSVC (`rustup default stable-msvc`).
 - No hace falta Python ni Node.
 
 ## Arranque
@@ -93,17 +94,21 @@ retención):
 .\target\release\filekeeper.exe quarantine-purge --days 30 --confirm
 ```
 
-Extracción ZIP segura (requiere `unpack_archives=true` en `settings.json` o
-`FILEKEEPER_UNPACK_ARCHIVES=1`):
+Extracción segura de ZIP, 7z o RAR (requiere `unpack_archives=true` en
+`settings.json` o `FILEKEEPER_UNPACK_ARCHIVES=1`):
 
 ```powershell
-.\target\release\filekeeper.exe unpack paquete.zip --output .\paquete
+.\target\release\filekeeper.exe unpack paquete.7z --output .\paquete
 ```
 
-La extracción rechaza rutas absolutas, `..`, symlinks, destinos existentes y
-archivos que superen los límites de seguridad. La extracción automática crea
-una carpeta junto al ZIP; el undo borra esa carpeta generada, así que no guardes
-cambios manuales allí antes de deshacer.
+La extracción rechaza rutas absolutas, `..`, symlinks/hardlinks, cifrado,
+multi-volumen, destinos existentes y archivos que superen los límites de
+seguridad. 7z soporta LZMA, LZMA2 y COPY; un códec no soportado rechaza el
+archivo sin moverlo. La extracción automática crea una carpeta junto al archivo;
+el undo borra esa carpeta generada, así que no guardes cambios manuales allí
+antes de deshacer.
+
+Licencias de terceros: ver [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 También se pueden separar las piezas, por ejemplo para depurar:
 
@@ -173,6 +178,11 @@ scripts/     helpers de desarrollo
 7. No se sube contenido a la nube. Como mucho, se consulta un hash.
 8. No se ejecuta ni se abre ningún archivo descargado.
 
+## Licencia
+
+MIT. Las dependencias de extracción 7z/RAR tienen avisos adicionales; ver
+`THIRD_PARTY_LICENSES.md` y `LICENSES/Apache-2.0.txt`.
+
 ## Documentos
 
 - `docs/arquitectura.md`
@@ -181,4 +191,5 @@ scripts/     helpers de desarrollo
 - `docs/especificaciones/28-descargas.md`
 - `docs/especificaciones/29-limpieza.md`
 - `docs/roadmap.md`
+- `docs/verificacion-manual.md`
 - `frontend/README.md`

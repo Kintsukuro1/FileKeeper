@@ -354,7 +354,7 @@ fn walk(
         };
         accumulator.files += 1;
         accumulator.bytes = accumulator.bytes.saturating_add(metadata.len());
-        if accumulator.files % 100 == 0 {
+        if accumulator.files.is_multiple_of(100) {
             context.set_progress(accumulator.files, None);
         }
         accumulator.top.push(TopFile {
@@ -411,13 +411,13 @@ fn directory_size(
                 directory_size(context, &path, max_files, accumulator)?;
             files = files.saturating_add(nested_files);
             bytes = bytes.saturating_add(nested_bytes);
-        } else if file_type.is_file() {
-            if let Ok(metadata) = item.metadata() {
-                files += 1;
-                bytes = bytes.saturating_add(metadata.len());
-                if files % 100 == 0 {
-                    context.set_progress(accumulator.files + files, None);
-                }
+        } else if file_type.is_file()
+            && let Ok(metadata) = item.metadata()
+        {
+            files += 1;
+            bytes = bytes.saturating_add(metadata.len());
+            if files.is_multiple_of(100) {
+                context.set_progress(accumulator.files + files, None);
             }
         }
         if files >= max_files {

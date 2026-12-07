@@ -66,7 +66,7 @@ checks de UI headless.
 | M1.5 Datos/ops | Completo | Versión de esquema, backup, restore y log |
 | M1.6 CI/UI | Completo | Harness versionado y workflow |
 | M2.1 Jobs | Completo | Plan, apply y escaneos cancelables con progreso |
-| M2.2 MIME/archivos | Parcial | MIME + extracción ZIP automática segura con undo; 7z/RAR pendientes |
+| M2.2 MIME/archivos | Parcial | MIME + extracción segura ZIP/7z/RAR con undo; clasificar el contenido extraído queda pendiente |
 | M2.3 Watcher | Completo | Heartbeat, pausa/reanudación |
 | M3 Limpieza dry-run | Completo | Categorías, top, duplicados, reporte y UI |
 | M4 Cuarentena | Completo | Undo, última copia y purga CLI |
@@ -219,12 +219,15 @@ solo documentados.
 
 - Detectar MIME por contenido para clasificar mejor, sin confiar solo en la
   extensión.
-- Inspección de ZIP primero; 7z/RAR solo si se acepta una dependencia auditada.
-- `unpack_archives=false` por defecto.
-- Rechazar rutas absolutas, `..`, links internos y zip-slip.
-- Extraer a temporal dentro del destino, registrar contenido y clasificar.
-- Tests: zip válido, zip corrupto, zip-slip, anidado, bomba de compresión
-  acotada.
+- Inspección de ZIP, 7z y RAR con dependencias puras de Rust (`zip`,
+  `sevenz-rust2`, `unrar-rs`); sin binarios externos.
+- `unpack_archives=false` por defecto; extracción manual con `filekeeper unpack`.
+- Rechazar rutas absolutas, `..`, links internos, cifrado, multi-volumen y
+  zip-slip.
+- Extraer a temporal dentro del destino y registrar la salida en el journal.
+  Clasificar el contenido extraído queda pendiente.
+- Tests: ZIP/7z/RAR válidos, zip-slip en los tres formatos, symlink/reparse
+  point, nombre reservado de Windows, límites y undo que borra la salida.
 
 #### M2.3 Watcher observable (2–3 días)
 
@@ -351,7 +354,7 @@ Limpieza real antes de tener jobs, cuarentena y tests de crash.
 
 - M1.2 editor de reglas.
 - M1.3 semántica de revisión.
-- M2.2 MIME/ZIP.
+- M2.2 MIME/archivos.
 - M2.3 watcher observable.
 - M5 OneDrive/rutas largas/permisos.
 - M1.6 CI/UI E2E.

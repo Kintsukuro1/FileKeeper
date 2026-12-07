@@ -312,13 +312,14 @@ fn optional_directory(value: &Option<String>, label: &str) -> Result<Option<Path
         return Ok(Some(strip_verbatim(&canonical)));
     }
     let absolute = std::path::absolute(&path).unwrap_or(path);
-    if let Some(parent) = absolute.parent() {
-        if !parent.as_os_str().is_empty() && !parent.is_dir() {
-            return Err(ApiError::bad_request(format!(
-                "La carpeta padre de {label} no existe: {}",
-                parent.display()
-            )));
-        }
+    if let Some(parent) = absolute.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.is_dir()
+    {
+        return Err(ApiError::bad_request(format!(
+            "La carpeta padre de {label} no existe: {}",
+            parent.display()
+        )));
     }
     Ok(Some(strip_verbatim(&absolute)))
 }
@@ -329,22 +330,21 @@ fn validate_optional_roots(
     review: Option<&Path>,
 ) -> Result<(), ApiError> {
     for (label, path) in [("destino", destination), ("revisión", review)] {
-        if let Some(path) = path {
-            if same_path(root, path) {
-                return Err(ApiError::bad_request(format!(
-                    "La raíz y {label} no pueden ser la misma carpeta"
-                )));
-            }
+        if let Some(path) = path
+            && same_path(root, path)
+        {
+            return Err(ApiError::bad_request(format!(
+                "La raíz y {label} no pueden ser la misma carpeta"
+            )));
         }
     }
-    if let (Some(destination), Some(review)) = (destination, review) {
-        if is_within(destination, &[review.to_path_buf()])
-            || is_within(review, &[destination.to_path_buf()])
-        {
-            return Err(ApiError::bad_request(
-                "Las carpetas de destino y revisión no pueden estar una dentro de otra",
-            ));
-        }
+    if let (Some(destination), Some(review)) = (destination, review)
+        && (is_within(destination, &[review.to_path_buf()])
+            || is_within(review, &[destination.to_path_buf()]))
+    {
+        return Err(ApiError::bad_request(
+            "Las carpetas de destino y revisión no pueden estar una dentro de otra",
+        ));
     }
     Ok(())
 }
@@ -417,14 +417,14 @@ async fn serve_with(
     let state = build_state(settings)?;
     let shutdown = Arc::new(AtomicBool::new(false));
 
-    if with_tray {
-        if let Err(error) = tray::spawn(port, state.settings.data_dir.clone(), shutdown.clone()) {
-            logging::append(
-                &state.settings.data_dir,
-                "error",
-                &format!("tray no disponible: {error}"),
-            );
-        }
+    if with_tray
+        && let Err(error) = tray::spawn(port, state.settings.data_dir.clone(), shutdown.clone())
+    {
+        logging::append(
+            &state.settings.data_dir,
+            "error",
+            &format!("tray no disponible: {error}"),
+        );
     }
 
     if with_watcher {
@@ -618,20 +618,21 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Json<Value> {
     let lock_held = watcher_lock_held(&state.settings.data_dir);
     let mut watcher = watcher_json(&status, lock_held);
     watcher["paused"] = json!(watcher::paused_path(&state.settings.data_dir).exists());
-    if lock_held && !status.running {
-        if let Some(external) = watcher::read_heartbeat(&state.settings.data_dir) {
-            watcher["external"] = json!(true);
-            for key in [
-                "started_at",
-                "last_tick",
-                "last_operation",
-                "paused",
-                "root",
-                "error",
-            ] {
-                if let Some(value) = external.get(key) {
-                    watcher[key] = value.clone();
-                }
+    if lock_held
+        && !status.running
+        && let Some(external) = watcher::read_heartbeat(&state.settings.data_dir)
+    {
+        watcher["external"] = json!(true);
+        for key in [
+            "started_at",
+            "last_tick",
+            "last_operation",
+            "paused",
+            "root",
+            "error",
+        ] {
+            if let Some(value) = external.get(key) {
+                watcher[key] = value.clone();
             }
         }
     }
@@ -771,15 +772,14 @@ async fn cleanup_quarantine(
             destination: batch.join(name),
             sha256: item.sha256.clone(),
         });
-        if let Some(expected) = item.size {
-            if let Ok(metadata) = fs::metadata(&item.path) {
-                if metadata.len() != expected {
-                    return Err(ApiError::bad_request(format!(
-                        "{} cambió de tamaño; volvé a escanear",
-                        item.path
-                    )));
-                }
-            }
+        if let Some(expected) = item.size
+            && let Ok(metadata) = fs::metadata(&item.path)
+            && metadata.len() != expected
+        {
+            return Err(ApiError::bad_request(format!(
+                "{} cambió de tamaño; volvé a escanear",
+                item.path
+            )));
         }
     }
 
@@ -907,7 +907,7 @@ async fn update_settings(
     }
     if env_locked("FILEKEEPER_UNPACK_ARCHIVES") && unpack_archives != current.unpack_archives {
         return Err(ApiError::bad_request(
-            "La extracción ZIP está fijada por FILEKEEPER_UNPACK_ARCHIVES. \
+            "La extracción de archivos está fijada por FILEKEEPER_UNPACK_ARCHIVES. \
              Quitá esa variable de entorno para cambiarla desde la UI.",
         ));
     }
@@ -916,26 +916,26 @@ async fn update_settings(
     let requested_review = optional_directory(&body.review_root, "la revisión")?;
 
     let destination = if env_locked("FILEKEEPER_DESTINATION_ROOT") {
-        if let Some(requested) = requested_destination.as_deref() {
-            if !same_path(requested, &current.destination_root) {
-                return Err(ApiError::bad_request(
-                    "El destino está fijado por FILEKEEPER_DESTINATION_ROOT. \
+        if let Some(requested) = requested_destination.as_deref()
+            && !same_path(requested, &current.destination_root)
+        {
+            return Err(ApiError::bad_request(
+                "El destino está fijado por FILEKEEPER_DESTINATION_ROOT. \
                      Quitá esa variable de entorno para cambiarlo desde la UI.",
-                ));
-            }
+            ));
         }
         Some(current.destination_root.clone())
     } else {
         requested_destination.clone()
     };
     let review = if env_locked("FILEKEEPER_REVIEW_ROOT") {
-        if let Some(requested) = requested_review.as_deref() {
-            if !same_path(requested, &current.review_root) {
-                return Err(ApiError::bad_request(
-                    "La revisión está fijada por FILEKEEPER_REVIEW_ROOT. \
+        if let Some(requested) = requested_review.as_deref()
+            && !same_path(requested, &current.review_root)
+        {
+            return Err(ApiError::bad_request(
+                "La revisión está fijada por FILEKEEPER_REVIEW_ROOT. \
                      Quitá esa variable de entorno para cambiarla desde la UI.",
-                ));
-            }
+            ));
         }
         Some(current.review_root.clone())
     } else {
@@ -1214,19 +1214,18 @@ async fn organize_apply_job(
 
 fn validate_item_sizes(items: &[RequestedMove]) -> Result<(), ApiError> {
     for item in items {
-        if let Some(expected_size) = item.size {
-            if let Ok(metadata) = fs::metadata(&item.source) {
-                if metadata.len() != expected_size {
-                    return Err(ApiError::conflict_with_problems(
-                        "Un archivo cambió desde que se planificó",
-                        json!([{
-                            "source": item.source,
-                            "code": "tamano_cambiado",
-                            "message": "el tamaño cambió; volvé a planificar"
-                        }]),
-                    ));
-                }
-            }
+        if let Some(expected_size) = item.size
+            && let Ok(metadata) = fs::metadata(&item.source)
+            && metadata.len() != expected_size
+        {
+            return Err(ApiError::conflict_with_problems(
+                "Un archivo cambió desde que se planificó",
+                json!([{
+                    "source": item.source,
+                    "code": "tamano_cambiado",
+                    "message": "el tamaño cambió; volvé a planificar"
+                }]),
+            ));
         }
     }
     Ok(())
@@ -1319,10 +1318,10 @@ async fn operation_undo(
             if let Some(parent) = item.source.parent() {
                 roots.push(parent.to_path_buf());
             }
-            if let Some(destination) = item.destination {
-                if let Some(parent) = destination.parent() {
-                    roots.push(parent.to_path_buf());
-                }
+            if let Some(destination) = item.destination
+                && let Some(parent) = destination.parent()
+            {
+                roots.push(parent.to_path_buf());
             }
         }
     }
@@ -1390,12 +1389,7 @@ fn plan_payload(snapshot: &OrganizePlan, config: &OrganizeConfig) -> Value {
             .plan
             .items
             .iter()
-            .filter(|item| {
-                item.source
-                    .extension()
-                    .and_then(|extension| extension.to_str())
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
-            })
+            .filter(|item| crate::core::archive::is_supported_archive(&item.source))
             .count()
     } else {
         0

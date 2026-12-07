@@ -50,17 +50,13 @@ mod windows_tray {
             .set(Mutex::new(state))
             .map_err(|_| "el tray ya está inicializado".to_string())?;
         std::thread::spawn(move || {
-            if let Err(error) = run() {
-                if let Some(state) = STATE.get() {
-                    let state = state
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    crate::core::logging::append(
-                        &state.data_dir,
-                        "error",
-                        &format!("tray: {error}"),
-                    );
-                }
+            if let Err(error) = run()
+                && let Some(state) = STATE.get()
+            {
+                let state = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                crate::core::logging::append(&state.data_dir, "error", &format!("tray: {error}"));
             }
         });
         Ok(())

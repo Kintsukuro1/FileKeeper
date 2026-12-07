@@ -24,7 +24,7 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Cuarentena de sospechosos (a `Revisar/Sospechosos`; sin retención propia todavía).
 - [x] Watcher con polling y estabilidad de tamaño (sin `watchdog`).
 - [x] Estado del watcher visible en la UI y refresco automático al detectar movimientos.
-- [x] Descompresión ZIP segura automática con undo (7z/RAR pendientes).
+- [x] Descompresión segura ZIP/7z/RAR automática con undo y extracción manual.
 - [x] Reglas editables en YAML (`data/rules.yaml`).
 - [x] Tests de integración con carpeta temporal.
 

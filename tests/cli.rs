@@ -5,6 +5,8 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::Datelike;
 
+mod common;
+
 struct Env {
     _dir: tempfile::TempDir,
     downloads: PathBuf,
@@ -353,6 +355,42 @@ fn unpack_extrae_zip_en_directorio_nuevo() {
 }
 
 #[test]
+fn unpack_extrae_7z_en_directorio_nuevo() {
+    let env = Env::new();
+    let archive = env.downloads.join("paquete.7z");
+    common::create_7z(&archive, &[("docs/hola.txt", b"hola 7z")]);
+    let output = env.data.join("salida-7z");
+
+    let result = env.run(&[
+        "unpack",
+        archive.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+    ]);
+
+    assert!(result.status.success(), "{}", combined(&result));
+    assert_eq!(fs::read(output.join("docs/hola.txt")).unwrap(), b"hola 7z");
+}
+
+#[test]
+fn unpack_extrae_rar_en_directorio_nuevo() {
+    let env = Env::new();
+    let archive = env.downloads.join("paquete.rar");
+    common::create_rar5(&archive, "docs/hola.txt", b"hola rar");
+    let output = env.data.join("salida-rar");
+
+    let result = env.run(&[
+        "unpack",
+        archive.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+    ]);
+
+    assert!(result.status.success(), "{}", combined(&result));
+    assert_eq!(fs::read(output.join("docs/hola.txt")).unwrap(), b"hola rar");
+}
+
+#[test]
 fn watch_once_extrae_zip_si_esta_habilitado() {
     use std::io::Write;
     use zip::ZipWriter;
@@ -386,6 +424,33 @@ fn watch_once_extrae_zip_si_esta_habilitado() {
         .join("paquete")
         .join("hola.txt");
     assert_eq!(fs::read(extracted).unwrap(), b"hola");
+}
+
+#[test]
+fn watch_once_extrae_7z_si_esta_habilitado() {
+    let env = Env::new();
+    let archive = env.downloads.join("paquete.7z");
+    common::create_7z(&archive, &[("hola.txt", b"hola 7z")]);
+
+    let output = env.run(&[
+        "watch",
+        "--once",
+        "--stable-seconds",
+        "0",
+        "--tick-seconds",
+        "1",
+    ]);
+
+    assert!(output.status.success(), "{}", combined(&output));
+    assert!(!archive.exists());
+    let extracted = env
+        .downloads
+        .join("Clasificado")
+        .join("comprimidos")
+        .join(current_year().to_string())
+        .join("paquete")
+        .join("hola.txt");
+    assert_eq!(fs::read(extracted).unwrap(), b"hola 7z");
 }
 
 #[test]

@@ -311,9 +311,9 @@ pub fn apply_plan_with_progress(
             break;
         }
         let mut unpack_output = None;
-        if unpack_archives && is_zip(&plan_item.source) {
+        if unpack_archives && archive::is_supported_archive(&plan_item.source) {
             let output = unpack_destination(&plan_item.destination);
-            match archive::extract_zip(&plan_item.source, &output) {
+            match archive::extract_archive(&plan_item.source, &output) {
                 Ok(_) => {
                     match journal::add_unpack_output(conn, operation_id, &plan_item.source, &output)
                     {
@@ -339,7 +339,7 @@ pub fn apply_plan_with_progress(
                     }
                 }
                 Err(error) => {
-                    let message = format!("ZIP rechazado: {error}");
+                    let message = format!("Archivo rechazado: {error}");
                     journal::mark_item(
                         conn,
                         record.id,
@@ -384,7 +384,7 @@ pub fn apply_plan_with_progress(
                 errors.push((origin, message));
             }
             Err(error) => {
-                if let Some(output) = unpack_output {
+                if let Some(output) = unpack_output.take() {
                     let _ = fs::remove_dir_all(&output);
                     let _ = journal::delete_unpack_output(conn, operation_id, &output);
                 }
@@ -506,13 +506,13 @@ pub fn undo_operation(
                 ));
                 continue;
             }
-            if output.output_dir.exists() {
-                if let Err(error) = fs::remove_dir_all(&output.output_dir) {
-                    errors.push((
-                        output.output_dir,
-                        format!("no se pudo borrar la extracción: {error}"),
-                    ));
-                }
+            if output.output_dir.exists()
+                && let Err(error) = fs::remove_dir_all(&output.output_dir)
+            {
+                errors.push((
+                    output.output_dir,
+                    format!("no se pudo borrar la extracción: {error}"),
+                ));
             }
         }
         let mut text = format!("deshecha: {undone} de {} items", pending.len());
@@ -913,11 +913,11 @@ fn copy_verified(source: &Path, destination: &Path) -> Result<(String, u64), Saf
     // restauramos los permisos antes del rename.
     make_writable(temp_file_path)?;
 
-    if let Ok(metadata) = fs::metadata(source) {
-        if let Ok(modified) = metadata.modified() {
-            let file = fs::OpenOptions::new().write(true).open(temp_file_path)?;
-            file.set_times(fs::FileTimes::new().set_modified(modified))?;
-        }
+    if let Ok(metadata) = fs::metadata(source)
+        && let Ok(modified) = metadata.modified()
+    {
+        let file = fs::OpenOptions::new().write(true).open(temp_file_path)?;
+        file.set_times(fs::FileTimes::new().set_modified(modified))?;
     }
     {
         let file = fs::OpenOptions::new().write(true).open(temp_file_path)?;
@@ -1009,12 +1009,6 @@ pub(crate) fn strip_verbatim(path: &Path) -> PathBuf {
     } else {
         path.to_path_buf()
     }
-}
-
-fn is_zip(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
 }
 
 fn unpack_destination(destination: &Path) -> PathBuf {

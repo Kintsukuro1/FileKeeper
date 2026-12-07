@@ -211,11 +211,11 @@ pub fn classify(path: &Path, rules: &Rules) -> Classification {
         format!("extensión {extension}")
     };
     let mut category = category;
-    if category == "otros" {
-        if let Some((detected, mime)) = inferred_category(path, rules) {
-            category = detected.to_string();
-            reason = format!("MIME {mime}");
-        }
+    if category == "otros"
+        && let Some((detected, mime)) = inferred_category(path, rules)
+    {
+        category = detected.to_string();
+        reason = format!("MIME {mime}");
     }
 
     let mut flags = Vec::new();

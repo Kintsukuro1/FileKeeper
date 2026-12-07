@@ -75,10 +75,10 @@ enum Command {
         #[arg(long)]
         confirm: bool,
     },
-    /// Extrae un ZIP validando zip-slip, symlinks y límites.
+    /// Extrae un ZIP, 7z o RAR validando zip-slip, enlaces y límites.
     Unpack {
         archive: PathBuf,
-        /// Carpeta de salida. Default: nombre del ZIP sin extensión.
+        /// Carpeta de salida. Default: nombre del archivo sin extensión.
         #[arg(long)]
         output: Option<PathBuf>,
     },
@@ -328,13 +328,13 @@ fn unpack(archive_path: PathBuf, output: Option<PathBuf>) -> Result<u8, Box<dyn 
     let settings = Settings::from_env();
     if !settings.unpack_archives {
         eprintln!(
-            "La extracción ZIP está desactivada. Activá unpack_archives o \
+            "La extracción de archivos está desactivada. Activá unpack_archives o \
              FILEKEEPER_UNPACK_ARCHIVES=1."
         );
         return Ok(1);
     }
     let output = output.unwrap_or_else(|| archive_path.with_extension(""));
-    let report = archive::extract_zip(&archive_path, &output)?;
+    let report = archive::extract_archive(&archive_path, &output)?;
     println!(
         "Extraído en {}: {} archivos, {}",
         report.output.display(),
@@ -489,10 +489,10 @@ fn print_plan(snapshot: &OrganizePlan, config: &OrganizeConfig, origin: &Path) {
             .iter()
             .find(|decision| decision.entry.path == item.source);
         let mut notes: Vec<String> = Vec::new();
-        if decision.is_some_and(|decision| decision.category == "error") {
-            if let Some(decision) = decision {
-                notes.push(decision.reason.clone());
-            }
+        if decision.is_some_and(|decision| decision.category == "error")
+            && let Some(decision) = decision
+        {
+            notes.push(decision.reason.clone());
         }
         if let Some(keeper) = keepers.get(&item.source) {
             notes.push(format!(
@@ -500,14 +500,12 @@ fn print_plan(snapshot: &OrganizePlan, config: &OrganizeConfig, origin: &Path) {
                 relative(keeper, &config.watch_root)
             ));
         }
-        if decision.is_some_and(|decision| decision.category != "error") {
-            if let Some(decision) = decision {
-                if !decision.flags.is_empty() {
-                    let names: Vec<&str> =
-                        decision.flags.iter().map(|flag| flag.as_str()).collect();
-                    notes.push(names.join(", "));
-                }
-            }
+        if decision.is_some_and(|decision| decision.category != "error")
+            && let Some(decision) = decision
+            && !decision.flags.is_empty()
+        {
+            let names: Vec<&str> = decision.flags.iter().map(|flag| flag.as_str()).collect();
+            notes.push(names.join(", "));
         }
         notes.extend(item.warnings.iter().cloned());
         let suffix = if notes.is_empty() {

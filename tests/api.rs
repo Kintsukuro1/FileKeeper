@@ -13,6 +13,8 @@ use zip::write::SimpleFileOptions;
 use filekeeper::api::build_app;
 use filekeeper::config::Settings;
 
+mod common;
+
 fn settings(dir: &Path) -> Settings {
     let downloads = dir.join("Descargas");
     fs::create_dir_all(&downloads).unwrap();
@@ -47,6 +49,10 @@ fn create_zip(path: &Path, entries: &[(&str, &[u8])]) {
         zip.write_all(content).unwrap();
     }
     zip.finish().unwrap();
+}
+
+fn create_7z(path: &Path, entries: &[(&str, &[u8])]) {
+    common::create_7z(path, entries);
 }
 
 async fn send(
@@ -508,6 +514,140 @@ async fn apply_unpack_archives_extrae_y_undo_limpia_la_salida() {
     assert_eq!(body["applied"], 1);
     assert!(destination.exists());
     assert_eq!(fs::read(extracted.join("docs/hola.txt")).unwrap(), b"hola");
+    let operation_id = body["operation_id"].as_i64().unwrap();
+
+    let (status, undo) = send(
+        &app,
+        "POST",
+        &format!("/api/operations/{operation_id}/undo"),
+        Some(&token),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(undo["undone"], 1);
+    assert!(archive.exists());
+    assert!(!destination.exists());
+    assert!(!extracted.exists());
+}
+
+#[tokio::test]
+async fn apply_unpack_7z_extrae_y_undo_limpia_la_salida() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = settings(dir.path());
+    settings.unpack_archives = true;
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let archive = settings.downloads_root.join("paquete.7z");
+    create_7z(&archive, &[("docs/hola.txt", b"hola 7z")]);
+    let size = fs::metadata(&archive).unwrap().len();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("comprimidos")
+        .join("2026")
+        .join("paquete.7z");
+    let extracted = destination.with_file_name("paquete");
+
+    let (plan_status, plan_body) = send(
+        &app,
+        "POST",
+        "/api/organize/plan",
+        Some(&token),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(plan_status, StatusCode::OK);
+    assert_eq!(plan_body["archives_to_unpack"], 1);
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": archive.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "size": size
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["applied"], 1);
+    assert!(destination.exists());
+    assert_eq!(
+        fs::read(extracted.join("docs/hola.txt")).unwrap(),
+        b"hola 7z"
+    );
+    let operation_id = body["operation_id"].as_i64().unwrap();
+
+    let (status, undo) = send(
+        &app,
+        "POST",
+        &format!("/api/operations/{operation_id}/undo"),
+        Some(&token),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(undo["undone"], 1);
+    assert!(archive.exists());
+    assert!(!destination.exists());
+    assert!(!extracted.exists());
+}
+
+#[tokio::test]
+async fn apply_unpack_rar_extrae_y_undo_limpia_la_salida() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = settings(dir.path());
+    settings.unpack_archives = true;
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let archive = settings.downloads_root.join("paquete.rar");
+    common::create_rar5(&archive, "docs/hola.txt", b"hola rar");
+    let size = fs::metadata(&archive).unwrap().len();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("comprimidos")
+        .join("2026")
+        .join("paquete.rar");
+    let extracted = destination.with_file_name("paquete");
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": archive.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "size": size
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["applied"], 1);
+    assert!(destination.exists());
+    assert_eq!(
+        fs::read(extracted.join("docs/hola.txt")).unwrap(),
+        b"hola rar"
+    );
     let operation_id = body["operation_id"].as_i64().unwrap();
 
     let (status, undo) = send(

@@ -22,7 +22,8 @@ servida por la misma API.
 | `core/duplicates` | Agrupar por tamaño y confirmar duplicados por SHA-256 | Implementado |
 | `core/safe_ops` | Planificar, validar y aplicar movimientos; nunca sobrescribir | Implementado; expuesto por CLI y API |
 | `core/journal` | Persistir operaciones, items y escaneos en SQLite | Implementado con reconciliación al abrir |
-| `modules/downloads` | Organize manual y watcher: clasificación, riesgo, duplicados y colisiones. Sin descompresión | Implementado |
+| `core/archive` | Extraer ZIP/7z/RAR a staging; rechazar traversal, links, cifrado y límites | Implementado, opt-in |
+| `modules/downloads` | Organize manual y watcher: clasificación, riesgo, duplicados y colisiones. Descompresión opt-in | Implementado |
 | `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte dry-run y cuarentena | Dry-run, Docker read-only y cuarentena |
 | `api` | Axum local: journal, escritura autenticada y UI | Implementado |
 | `frontend` | UI local en HTML/JS sin build | Implementado (Bandeja, Historial y Configuración) |
@@ -33,8 +34,9 @@ servida por la misma API.
 2. Ignora archivos temporales (`.crdownload`, `.part`, `.partial`, `.tmp`,
    `.download`, `.opdownload`) y espera a que el tamaño se estabilice.
 3. Clasifica por extensión/MIME y calcula marcas de riesgo.
-4. Si es un comprimido y la opción está activa, lo inspecciona y descomprime en
-   una carpeta temporal segura; rechaza rutas con `..` o absolutas.
+4. Si es un ZIP/7z/RAR y la opción está activa, lo extrae a una carpeta staging
+   junto al destino; rechaza rutas con `..`, absolutas, links, cifrado y
+   multi-volumen. El undo restaura el archivo y borra la salida extraída.
 5. Detecta duplicados por tamaño y luego por SHA-256. No borra: mueve a
    `Revisar/Duplicados`.
 6. Si hay marcas de riesgo, mueve a `Revisar/Sospechosos`; nunca ejecuta.
