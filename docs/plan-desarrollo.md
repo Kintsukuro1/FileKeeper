@@ -51,8 +51,27 @@ Una versión se considera completa cuando:
 | CI/UI E2E | No versionado | no existe `.github` |
 | Docs | Parcialmente desactualizadas | `docs/arquitectura.md:121-145` |
 
-Base de referencia: commit `d9687a8`, 125 tests Rust, clippy/fmt limpios, 42
+Base de referencia: commit `f81cd96`, 154 tests Rust, clippy/fmt limpios y 63
 checks de UI headless.
+
+## 2.1 Estado de avance
+
+| Hito | Estado | Nota |
+|------|--------|------|
+| M0 | Completo | Cuatro ADR en `docs/decisiones/` |
+| M1.1 Configuración | Completo | Destino, revisión, estabilidad y políticas |
+| M1.2 Reglas | Completo | Editor con validación y backup |
+| M1.3 Revisión | Completo | Procedencia y keeper |
+| M1.4 Escritorio | Completo con límite | Tray y proceso probados; instalador Inno sin compilar en esta máquina |
+| M1.5 Datos/ops | Completo | Versión de esquema, backup, restore y log |
+| M1.6 CI/UI | Completo | Harness versionado y workflow |
+| M2.1 Jobs | Parcial | Plan y escaneos cancelables; apply sigue síncrono |
+| M2.2 MIME/archivos | Parcial | MIME por contenido; extracción ZIP pendiente |
+| M2.3 Watcher | Completo | Heartbeat, pausa/reanudación |
+| M3 Limpieza dry-run | Completo | Categorías, top, duplicados, reporte y UI |
+| M4 Cuarentena | Completo | Undo, última copia y purga CLI |
+| M5 Integraciones | Parcial | Cachés de navegador, responsive y modo claro; Docker y lector de pantalla pendientes |
+
 
 ## 3. Principios de ejecución
 
