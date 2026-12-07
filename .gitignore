@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+backend/.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Datos locales
+data/*
+!data/.gitkeep
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Entorno
+.env
+.env.local
+
+# Windows
+Thumbs.db
+Desktop.ini

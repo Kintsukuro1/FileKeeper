@@ -1,0 +1,60 @@
+# Roadmap
+
+## Fase 0 — Núcleo
+
+- [x] Estructura del repo.
+- [x] API mínima con `/health`.
+- [x] Inventario de solo lectura, sin seguir links.
+- [x] Clasificación por extensión y marcas de riesgo.
+- [x] Esquema SQLite para operaciones y escaneos.
+- [x] Tests iniciales.
+- [ ] Escáner con progreso y cancelación.
+- [ ] Hash SHA-256 en streaming.
+- [ ] Reporte JSON/Markdown.
+- [ ] `safe_ops` con plan, apply y undo.
+- [ ] Journal integrado en la API.
+
+## Fase 1 — Bandeja (28)
+
+- [ ] Comando manual `organize` con dry-run.
+- [ ] Reglas de destino y colisiones.
+- [ ] Detección de duplicados.
+- [ ] Cuarentena de sospechosos.
+- [ ] Watcher con debounce.
+- [ ] Descompresión segura.
+- [ ] Reglas editables.
+- [ ] Tests de integración con carpeta temporal.
+
+## Fase 2 — Limpieza (29)
+
+- [ ] Escaneo por categorías.
+- [ ] Reporte dry-run exportable.
+- [ ] Detección de duplicados.
+- [ ] Top de archivos grandes.
+- [ ] Cachés de desarrollo y navegadores.
+- [ ] Integración con Docker (solo lectura).
+- [ ] Cuarentena y undo.
+- [ ] Tests de seguridad: links, permisos, rutas largas.
+
+## Fase 3 — UI
+
+- [ ] React + Vite.
+- [ ] Pantalla Bandeja: reglas, cola de revisión, historial.
+- [ ] Pantalla Limpieza: escaneo, categorías, dry-run, confirmación.
+- [ ] Pantalla Historial: operaciones y undo.
+- [ ] Token local para la API.
+- [ ] Accesibilidad y teclado.
+
+## Fase 4 — Empaquetado
+
+- [ ] Script de arranque para Windows.
+- [ ] Backup de la base SQLite.
+- [ ] Instalador o ejecutable.
+- [ ] Documentación de uso.
+- [ ] Prueba de restauración y desinstalación limpia.
+
+## Regla de avance
+
+No se pasa a la fase siguiente sin tests de la anterior y sin probar el caso
+peligroso: qué pasa si la app se cierra a mitad de una operación, si el archivo
+está bloqueado, si el destino existe y si el usuario se arrepiente.
