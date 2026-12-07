@@ -1,4 +1,4 @@
-//! CLI de FileKeeper. En esta etapa solo `scan`, de solo lectura.
+//! CLI de FileKeeper: scan, organize (dry-run por defecto) y undo.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -6,8 +6,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use filekeeper::core::inventory::{DEFAULT_SKIP_DIRS, scan};
-use filekeeper::core::rules::{DEFAULT_RULES_PATH, classify, load_rules};
+use filekeeper::config::Settings;
+use filekeeper::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, scan};
+use filekeeper::core::journal;
+use filekeeper::core::rules::{classify, load_rules};
+use filekeeper::core::safe_ops::{apply_plan, undo_operation};
+use filekeeper::modules::downloads::organize::{
+    OrganizeConfig, OrganizePlan, keeper_map, plan_organize,
+};
 
 #[derive(Parser)]
 #[command(
@@ -24,12 +30,36 @@ struct Cli {
 enum Command {
     /// Escanea una carpeta y resume por categoría.
     Scan { path: PathBuf },
+    /// Clasifica archivos de Descargas. Dry-run por defecto.
+    Organize {
+        /// Archivo o carpeta. Por defecto, la raíz de descargas.
+        path: Option<PathBuf>,
+        /// Raíz vigilada. Default: la de configuración.
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// Incluir subcarpetas.
+        #[arg(long)]
+        recursive: bool,
+        /// No comparar contra lo ya clasificado.
+        #[arg(long)]
+        skip_destination: bool,
+        /// Mover de verdad y registrar.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Deshace una operación registrada en el journal.
+    Undo {
+        operation_id: i64,
+        /// La misma raíz vigilada que se usó al aplicar.
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
@@ -37,14 +67,23 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
+fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
     match cli.command {
         Command::Scan { path } => scan_report(&path),
+        Command::Organize {
+            path,
+            root,
+            recursive,
+            skip_destination,
+            apply,
+        } => organize(path, root, recursive, skip_destination, apply),
+        Command::Undo { operation_id, root } => undo(operation_id, root),
     }
 }
 
-fn scan_report(root: &Path) -> Result<(), Box<dyn Error>> {
-    let rules = load_rules(Path::new(DEFAULT_RULES_PATH))?;
+fn scan_report(root: &Path) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    let rules = load_rules(&settings.rules_path)?;
     let entries = scan(root, DEFAULT_SKIP_DIRS)?;
 
     let mut totals: BTreeMap<String, (u64, u64)> = BTreeMap::new();
@@ -77,7 +116,196 @@ fn scan_report(root: &Path) -> Result<(), Box<dyn Error>> {
     if errors > 0 {
         println!("  {errors} archivos no se pudieron leer");
     }
-    Ok(())
+    Ok(0)
+}
+
+fn organize(
+    path: Option<PathBuf>,
+    root: Option<PathBuf>,
+    recursive: bool,
+    skip_destination: bool,
+    apply: bool,
+) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    let config = OrganizeConfig::from_settings(&settings, root.as_deref())?;
+    let origin = path.unwrap_or_else(|| config.watch_root.clone());
+
+    let empty: Vec<FileEntry> = Vec::new();
+    let archive = if skip_destination {
+        Some(empty.as_slice())
+    } else {
+        None
+    };
+    let snapshot = plan_organize(&origin, &config, recursive, archive)?;
+    print_plan(&snapshot, &config, &origin);
+
+    if !snapshot.plan.ok() {
+        println!("El plan tiene problemas: no se aplica.");
+        return Ok(1);
+    }
+    if snapshot.plan.items.is_empty() {
+        println!("No hay archivos para organizar.");
+        return Ok(0);
+    }
+    if !apply {
+        println!("Dry-run: no se movió nada. Usá --apply para ejecutar.");
+        return Ok(0);
+    }
+
+    let mut conn = journal::open_journal(&settings)?;
+    let note = format!("organize {}", config.watch_root.display());
+    let result = apply_plan(&mut conn, &snapshot.plan, "organize", Some(&note))?;
+
+    println!(
+        "Operación {}: {} movidos, {} fallidos",
+        result.operation_id, result.applied, result.failed
+    );
+    for (source, message) in &result.errors {
+        println!("  {}: {message}", source.display());
+    }
+    if result.pending_delete > 0 {
+        println!(
+            "  {} con borrado pendiente: la copia está verificada y el origen sigue ahí",
+            result.pending_delete
+        );
+    }
+    println!("Deshacer: filekeeper undo {}", result.operation_id);
+    Ok(if result.failed == 0 && result.pending_delete == 0 {
+        0
+    } else {
+        1
+    })
+}
+
+fn undo(operation_id: i64, root: Option<PathBuf>) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    let config = OrganizeConfig::from_settings(&settings, root.as_deref())?;
+    let conn = journal::open_journal(&settings)?;
+
+    match undo_operation(&conn, operation_id, &config.allowed_roots()) {
+        Ok(result) => {
+            println!(
+                "Operación {}: {} deshechos, {} fallidos",
+                result.operation_id, result.undone, result.failed
+            );
+            for (source, message) in &result.errors {
+                println!("  {}: {message}", source.display());
+            }
+            Ok(if result.failed == 0 { 0 } else { 1 })
+        }
+        Err(error) => {
+            println!("{error}");
+            Ok(1)
+        }
+    }
+}
+
+fn print_plan(snapshot: &OrganizePlan, config: &OrganizeConfig, origin: &Path) {
+    let plan = &snapshot.plan;
+    println!("Plan para {}", origin.display());
+    println!(
+        "  {} archivos, {}",
+        plan.items.len(),
+        format_bytes(plan.total_bytes())
+    );
+    if snapshot.duplicates.hashed > 0 {
+        println!(
+            "  {} archivos hasheados, {} grupos de duplicados",
+            snapshot.duplicates.hashed,
+            snapshot.duplicates.groups.len()
+        );
+    }
+    if plan.copied_bytes() > 0 {
+        println!(
+            "  {} se copiarán y verificarán (destino en otro volumen)",
+            format_bytes(plan.copied_bytes())
+        );
+    }
+
+    let keepers = keeper_map(&snapshot.duplicates);
+    for item in &plan.items {
+        let decision = snapshot
+            .decisions
+            .iter()
+            .find(|decision| decision.entry.path == item.source);
+        let mut notes: Vec<String> = Vec::new();
+        if decision.is_some_and(|decision| decision.category == "error") {
+            if let Some(decision) = decision {
+                notes.push(decision.reason.clone());
+            }
+        }
+        if let Some(keeper) = keepers.get(&item.source) {
+            notes.push(format!(
+                "duplicado de {}",
+                relative(keeper, &config.watch_root)
+            ));
+        }
+        if decision.is_some_and(|decision| decision.category != "error") {
+            if let Some(decision) = decision {
+                if !decision.flags.is_empty() {
+                    let names: Vec<&str> =
+                        decision.flags.iter().map(|flag| flag.as_str()).collect();
+                    notes.push(names.join(", "));
+                }
+            }
+        }
+        notes.extend(item.warnings.iter().cloned());
+        let suffix = if notes.is_empty() {
+            String::new()
+        } else {
+            format!("  [{}]", notes.join("; "))
+        };
+        let name = item
+            .source
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        println!(
+            "  {name}  ->  {}{suffix}",
+            relative(&item.destination, &config.watch_root)
+        );
+    }
+
+    if !snapshot.duplicates.warnings.is_empty() {
+        println!("  {} avisos del hash:", snapshot.duplicates.warnings.len());
+        for (path, message) in snapshot.duplicates.warnings.iter().take(10) {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            println!("    {name}: {message}");
+        }
+    }
+
+    if !snapshot.skipped.is_empty() {
+        println!("  {} omitidos:", snapshot.skipped.len());
+        for skipped in snapshot.skipped.iter().take(10) {
+            let name = skipped
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            println!("    {name}: {}", skipped.reason);
+        }
+        if snapshot.skipped.len() > 10 {
+            println!("    ... y {} más", snapshot.skipped.len() - 10);
+        }
+    }
+
+    for problem in &plan.problems {
+        println!(
+            "  problema: {} [{}]: {}",
+            problem.source.display(),
+            problem.code,
+            problem.message
+        );
+    }
+}
+
+fn relative(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|_| path.display().to_string())
 }
 
 fn format_bytes(value: u64) -> String {

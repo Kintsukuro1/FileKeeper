@@ -1,0 +1,267 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Duration, UNIX_EPOCH};
+
+use chrono::Datelike;
+
+struct Env {
+    _dir: tempfile::TempDir,
+    downloads: PathBuf,
+    data: PathBuf,
+}
+
+impl Env {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join("Descargas");
+        let data = dir.path().join("data");
+        fs::create_dir_all(&downloads).unwrap();
+        Self {
+            _dir: dir,
+            downloads,
+            data,
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_filekeeper"))
+            .args(args)
+            .env("FILEKEEPER_DATA_DIR", &self.data)
+            .env("FILEKEEPER_DB_PATH", self.data.join("fk.db"))
+            .env("FILEKEEPER_DOWNLOADS_ROOT", &self.downloads)
+            .env("FILEKEEPER_RULES_PATH", self.data.join("rules.yaml"))
+            .output()
+            .unwrap()
+    }
+
+    fn bind(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.downloads.join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn combined(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn current_year() -> i32 {
+    chrono::Local::now().year()
+}
+
+fn set_mtime(path: &Path, seconds: u64) {
+    let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_times(fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(seconds)))
+        .unwrap();
+}
+
+#[test]
+fn scan_resume_por_categoria() {
+    let env = Env::new();
+    env.bind("factura.pdf", "pdf");
+    env.bind("setup.exe", "exe");
+
+    let output = env.run(&["scan", env.downloads.to_str().unwrap()]);
+
+    assert!(output.status.success());
+    let text = stdout(&output);
+    assert!(text.contains("documentos"));
+    assert!(text.contains("ejecutables"));
+}
+
+#[test]
+fn organize_dry_run_no_mueve_nada() {
+    let env = Env::new();
+    let pdf = env.bind("factura.pdf", "pdf");
+
+    let output = env.run(&["organize"]);
+
+    assert!(output.status.success());
+    let text = stdout(&output);
+    assert!(text.contains("factura.pdf"));
+    assert!(text.contains("Dry-run"));
+    assert!(pdf.exists());
+    assert!(!env.downloads.join("Clasificado").exists());
+}
+
+#[test]
+fn organize_apply_y_undo() {
+    let env = Env::new();
+    let pdf = env.bind("factura.pdf", "pdf");
+
+    let output = env.run(&["organize", "--apply"]);
+    assert!(output.status.success(), "{}", stdout(&output));
+    assert!(stdout(&output).contains("Operación 1"));
+
+    let destination = env
+        .downloads
+        .join("Clasificado")
+        .join("documentos")
+        .join(current_year().to_string())
+        .join("factura.pdf");
+    assert!(destination.exists());
+    assert!(!pdf.exists());
+
+    let undo = env.run(&["undo", "1"]);
+    assert!(undo.status.success(), "{}", stdout(&undo));
+    assert!(pdf.exists());
+    assert!(!destination.exists());
+}
+
+#[test]
+fn organize_manda_doble_extension_a_sospechosos() {
+    let env = Env::new();
+    env.bind("factura.pdf.exe", "trampa");
+
+    let output = env.run(&["organize", "--apply"]);
+
+    assert!(output.status.success());
+    assert!(
+        env.downloads
+            .join("Revisar")
+            .join("Sospechosos")
+            .join("factura.pdf.exe")
+            .exists()
+    );
+    assert!(!env.downloads.join("Clasificado").exists());
+}
+
+#[test]
+fn organize_ignora_temporales() {
+    let env = Env::new();
+    let partial = env.bind("video.mp4.crdownload", "a medias");
+
+    let output = env.run(&["organize"]);
+
+    assert!(output.status.success());
+    assert!(stdout(&output).contains("omitidos"));
+    assert!(partial.exists());
+}
+
+#[test]
+fn organize_manda_el_duplicado_a_revisar() {
+    let env = Env::new();
+    let older = env.bind("copia-a.txt", "mismo contenido");
+    env.bind("copia-b.txt", "mismo contenido");
+    set_mtime(&older, 1_714_521_600);
+
+    let output = env.run(&["organize", "--apply"]);
+
+    assert!(output.status.success(), "{}", stdout(&output));
+    assert!(
+        env.downloads
+            .join("Clasificado")
+            .join("documentos")
+            .join("2024")
+            .join("copia-a.txt")
+            .exists()
+    );
+    assert!(
+        env.downloads
+            .join("Revisar")
+            .join("Duplicados")
+            .join("copia-b.txt")
+            .exists()
+    );
+    assert!(stdout(&output).contains("duplicado de"));
+}
+
+#[test]
+fn organize_skip_destination_no_compara_con_lo_clasificado() {
+    let env = Env::new();
+    let archived = env
+        .downloads
+        .join("Clasificado")
+        .join("documentos")
+        .join("1999")
+        .join("factura.pdf");
+    fs::create_dir_all(archived.parent().unwrap()).unwrap();
+    fs::write(&archived, "pdf").unwrap();
+    env.bind("factura.pdf", "pdf");
+
+    let output = env.run(&["organize", "--skip-destination", "--apply"]);
+
+    assert!(output.status.success(), "{}", stdout(&output));
+    assert!(
+        env.downloads
+            .join("Clasificado")
+            .join("documentos")
+            .join(current_year().to_string())
+            .join("factura.pdf")
+            .exists()
+    );
+    assert!(!env.downloads.join("Revisar").join("Duplicados").exists());
+}
+
+#[test]
+fn organize_recursive_incluye_subcarpetas() {
+    let env = Env::new();
+    let sub = env.downloads.join("sub");
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join("adentro.txt"), "x").unwrap();
+
+    let dry = env.run(&["organize"]);
+    assert!(dry.status.success());
+    assert!(sub.join("adentro.txt").exists());
+
+    let output = env.run(&["organize", "--recursive", "--apply"]);
+    assert!(output.status.success(), "{}", stdout(&output));
+    assert!(!sub.join("adentro.txt").exists());
+}
+
+#[test]
+fn organize_rechaza_archivo_fuera_de_la_raiz() {
+    let env = Env::new();
+    let outside = env.data.join("afuera.txt");
+    fs::create_dir_all(&env.data).unwrap();
+    fs::write(&outside, "x").unwrap();
+
+    let output = env.run(&["organize", outside.to_str().unwrap()]);
+
+    assert!(!output.status.success());
+    assert!(stdout(&output).contains("fuera_de_raiz"));
+    assert!(outside.exists());
+}
+
+#[test]
+fn organize_rechaza_una_ruta_ya_clasificada() {
+    let env = Env::new();
+    let managed = env.downloads.join("Clasificado").join("x.txt");
+    fs::create_dir_all(managed.parent().unwrap()).unwrap();
+    fs::write(&managed, "x").unwrap();
+
+    let output = env.run(&["organize", managed.to_str().unwrap()]);
+
+    assert!(!output.status.success());
+    assert!(combined(&output).contains("ya está dentro"));
+    assert!(managed.exists());
+}
+
+#[test]
+fn organize_sin_archivos() {
+    let env = Env::new();
+
+    let output = env.run(&["organize", "--apply"]);
+
+    assert!(output.status.success());
+    assert!(stdout(&output).contains("No hay archivos"));
+}
+
+#[test]
+fn undo_inexistente_falla() {
+    let env = Env::new();
+
+    let output = env.run(&["undo", "99"]);
+
+    assert!(!output.status.success());
+    assert!(stdout(&output).contains("No existe la operación 99"));
+}

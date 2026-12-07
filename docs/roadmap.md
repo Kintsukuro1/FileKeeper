@@ -61,8 +61,8 @@ spec ejecutable hasta paridad; no se toca mientras tanto.
 
 - [x] Crate base, inventario, reglas YAML, hashing y duplicados.
 - [x] CLI `scan`.
-- [ ] Journal y `safe_ops` (plan/apply/undo).
-- [ ] CLI `organize` con dry-run y `undo`.
+- [x] Journal y `safe_ops` (plan/apply/undo).
+- [x] CLI `organize` con dry-run y `undo`.
 - [ ] API local con token y endpoints de lectura/escritura.
 - [ ] Watcher con índice de hashes en memoria.
 - [ ] UI.

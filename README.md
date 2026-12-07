@@ -25,8 +25,10 @@ cargo test
 cargo run -- scan C:\Users\Felipe\Downloads
 ```
 
-Hoy el crate cubre inventario, reglas YAML, hashing, duplicados y el comando
-`scan`. El detalle de los pasos está en `docs/roadmap.md`.
+Hoy el crate cubre inventario, reglas YAML, hashing, duplicados, journal,
+`safe_ops` (plan/apply/undo) y los comandos `scan`, `organize` y `undo`.
+87 tests, clippy y fmt limpios. El detalle de los pasos está en
+`docs/roadmap.md`.
 
 ## Estado
 
