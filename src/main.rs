@@ -54,6 +54,11 @@ enum Command {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+    /// Sirve la API local y (más adelante) la UI.
+    Serve {
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+    },
 }
 
 fn main() -> ExitCode {
@@ -78,6 +83,7 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
             apply,
         } => organize(path, root, recursive, skip_destination, apply),
         Command::Undo { operation_id, root } => undo(operation_id, root),
+        Command::Serve { port } => serve(port),
     }
 }
 
@@ -198,6 +204,15 @@ fn undo(operation_id: i64, root: Option<PathBuf>) -> Result<u8, Box<dyn Error>> 
             Ok(1)
         }
     }
+}
+
+fn serve(port: u16) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(filekeeper::api::serve(settings, port))?;
+    Ok(0)
 }
 
 fn print_plan(snapshot: &OrganizePlan, config: &OrganizeConfig, origin: &Path) {

@@ -26,9 +26,9 @@ cargo run -- scan C:\Users\Felipe\Downloads
 ```
 
 Hoy el crate cubre inventario, reglas YAML, hashing, duplicados, journal,
-`safe_ops` (plan/apply/undo) y los comandos `scan`, `organize` y `undo`.
-87 tests, clippy y fmt limpios. El detalle de los pasos está en
-`docs/roadmap.md`.
+`safe_ops` (plan/apply/undo) y los comandos `scan`, `organize`, `undo` y
+`serve`. La API escucha en `127.0.0.1:8765` y usa el token de `data/token`.
+100 tests, clippy y fmt limpios. El detalle está en `docs/roadmap.md`.
 
 ## Estado
 

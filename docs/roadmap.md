@@ -63,7 +63,7 @@ spec ejecutable hasta paridad; no se toca mientras tanto.
 - [x] CLI `scan`.
 - [x] Journal y `safe_ops` (plan/apply/undo).
 - [x] CLI `organize` con dry-run y `undo`.
-- [ ] API local con token y endpoints de lectura/escritura.
+- [x] API local con token y endpoints de lectura/escritura.
 - [ ] Watcher con índice de hashes en memoria.
 - [ ] UI.
 - [ ] Retirar `backend/` Python.
