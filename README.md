@@ -106,6 +106,7 @@ scripts/     helpers de desarrollo
 ## Documentos
 
 - `docs/arquitectura.md`
+- `docs/plan-desarrollo.md`
 - `docs/decisiones/0001-una-sola-app.md`
 - `docs/especificaciones/28-descargas.md`
 - `docs/especificaciones/29-limpieza.md`

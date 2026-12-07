@@ -1,5 +1,7 @@
 # Roadmap
 
+Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
+
 ## Fase 0 — Núcleo
 
 - [x] Estructura del repo.
