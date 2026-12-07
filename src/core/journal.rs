@@ -357,11 +357,19 @@ pub fn note_for(items: &[OperationItem]) -> Option<String> {
         .filter(|item| item.status == ITEM_FAILED)
         .count();
 
-    let mut parts = vec![format!("{applied} aplicados")];
+    let mut parts = vec![if applied == 1 {
+        "1 aplicado".to_string()
+    } else {
+        format!("{applied} aplicados")
+    }];
     if pending > 0 {
         parts.push(format!("{pending} con borrado pendiente"));
     }
-    parts.push(format!("{failed} fallidos"));
+    parts.push(if failed == 1 {
+        "1 fallido".to_string()
+    } else {
+        format!("{failed} fallidos")
+    });
     parts.push(format!("{} en total", items.len()));
     Some(parts.join(", "))
 }

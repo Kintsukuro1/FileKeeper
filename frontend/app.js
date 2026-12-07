@@ -101,6 +101,20 @@ function el(tag, text) {
   return node;
 }
 
+function plural(count, singular, pluralForm) {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+function pathCode(value) {
+  const code = document.createElement("code");
+  for (const part of String(value).split(/([\\/])/)) {
+    if (!part) continue;
+    code.append(document.createTextNode(part));
+    if (part === "\\" || part === "/") code.append(document.createElement("wbr"));
+  }
+  return code;
+}
+
 function basename(path) {
   return String(path).split(/[\\/]/).filter(Boolean).pop() ?? String(path);
 }
@@ -194,6 +208,7 @@ async function busy(button, action) {
   try {
     await action();
   } catch (error) {
+    statusEl.textContent = "La operación no se completó.";
     showError(error);
   } finally {
     button.disabled = false;
@@ -260,7 +275,7 @@ function renderPlan(plan) {
     row.append(name);
 
     const destination = document.createElement("td");
-    destination.append(el("code", item.destination));
+    destination.append(pathCode(item.destination));
     row.append(destination);
     row.append(el("td", formatBytes(item.size)));
 
@@ -278,13 +293,13 @@ function renderPlan(plan) {
   planWrapper.hidden = plan.items.length === 0;
   planLimit.hidden = plan.items.length <= preview.length;
   planLimit.textContent =
-    `Vista previa de ${preview.length} de ${plan.items.length} archivos. ` +
+    `Vista previa de ${preview.length} de ${plural(plan.items.length, "archivo", "archivos")}. ` +
     "El plan completo se aplica igual.";
 
   problemsList.replaceChildren();
   for (const problem of plan.problems) {
     const item = document.createElement("li");
-    item.append(el("code", problem.source));
+    item.append(pathCode(problem.source));
     item.append(document.createTextNode(` [${problem.code}]: ${problem.message}`));
     problemsList.append(item);
   }
@@ -298,11 +313,17 @@ function renderPlan(plan) {
     skippedList.append(item);
   }
   skippedDetails.hidden = plan.skipped.length === 0;
-  skippedSummary.textContent = `${plan.skipped.length} archivos omitidos`;
+  skippedSummary.textContent = plural(
+    plan.skipped.length,
+    "archivo omitido",
+    "archivos omitidos",
+  );
 
   if (plan.folders_skipped > 0) {
-    foldersNote.textContent =
-      `${plan.folders_skipped} subcarpetas no se procesaron. ` +
+    const folders = plural(plan.folders_skipped, "subcarpeta", "subcarpetas");
+    const processed =
+      plan.folders_skipped === 1 ? "no se procesó" : "no se procesaron";
+    foldersNote.textContent = `${folders} ${processed}. ` +
       'Marcá "Incluir subcarpetas" y volvé a planificar.';
     foldersNote.hidden = false;
   } else {
@@ -314,21 +335,32 @@ function renderPlan(plan) {
     if (plan.problems.length > 0) {
       setStatus("No hay movimientos posibles; revisá los problemas del plan.");
     } else if (plan.folders_skipped > 0) {
-      setStatus("No hay archivos sueltos; las subcarpetas quedaron afuera.");
+      setStatus(
+        plan.folders_skipped === 1
+          ? "No hay archivos sueltos; la subcarpeta quedó afuera."
+          : "No hay archivos sueltos; las subcarpetas quedaron afuera.",
+      );
     } else {
       setStatus("No hay archivos para organizar.");
     }
     return;
   }
 
-  let summary = `Se moverán ${plan.items.length} archivos (${formatBytes(
+  const files = plural(plan.items.length, "archivo", "archivos");
+  let summary = `${plan.items.length === 1 ? "Se moverá" : "Se moverán"} ${files} (${formatBytes(
     plan.total_bytes,
   )}).`;
   if (plan.problems.length > 0) {
-    summary += ` ${plan.problems.length} archivos con problemas quedan fuera.`;
+    const withProblems = plural(
+      plan.problems.length,
+      "archivo con problemas",
+      "archivos con problemas",
+    );
+    summary += ` ${withProblems} ${plan.problems.length === 1 ? "queda" : "quedan"} fuera.`;
   }
   if (plan.folders_skipped > 0) {
-    summary += ` ${plan.folders_skipped} subcarpetas quedan fuera.`;
+    const folders = plural(plan.folders_skipped, "subcarpeta", "subcarpetas");
+    summary += ` ${folders} ${plan.folders_skipped === 1 ? "queda" : "quedan"} fuera.`;
   }
   confirmSummary.textContent = `${summary} Revisá el plan antes de confirmar.`;
   confirmation.hidden = false;
@@ -336,8 +368,10 @@ function renderPlan(plan) {
 
   setStatus(
     plan.problems.length > 0
-      ? `Plan listo con ${plan.problems.length} problemas: se moverán ${plan.items.length} archivos.`
-      : `Plan listo: ${plan.items.length} archivos, ${formatBytes(plan.total_bytes)}.`,
+      ? `Plan listo con ${plural(plan.problems.length, "problema", "problemas")}: ${
+          plan.items.length === 1 ? "se moverá" : "se moverán"
+        } ${files}.`
+      : `Plan listo: ${files}, ${formatBytes(plan.total_bytes)}.`,
   );
 }
 
@@ -404,7 +438,7 @@ async function refreshReview() {
   for (const file of review.files) {
     const item = document.createElement("li");
     item.append(el("strong", file.folder || "Revisar"));
-    const path = el("code", file.path);
+    const path = pathCode(file.path);
     path.className = "review-path";
     item.append(path);
     item.append(el("span", `${formatBytes(file.size)} · movido por reglas`));
@@ -426,8 +460,8 @@ async function refreshReview() {
     reviewSummary.textContent = "No hay archivos en revisión.";
   } else {
     reviewSummary.textContent =
-      `${reviewCount} archivos en revisión. ` +
-      "Podés moverlos a Clasificado o copiar su ruta; nada se borra.";
+      `${plural(reviewCount, "archivo", "archivos")} en revisión. ` +
+      `Podés ${reviewCount === 1 ? "moverlo" : "moverlos"} a Clasificado o copiar su ruta; nada se borra.`;
   }
   updateOnboarding();
 }
@@ -474,9 +508,17 @@ async function refreshHistory({ reset = true } = {}) {
   historyWrapper.hidden = historyCount === 0;
   historyEmpty.hidden = historyCount > 0;
   historyNote.hidden = historyCount === 0;
-  historyNote.textContent = historyExhausted
-    ? `Mostrando las ${historyCount} operaciones registradas.`
-    : `Mostrando las ${historyCount} operaciones más recientes.`;
+  if (historyExhausted) {
+    historyNote.textContent =
+      historyCount === 1
+        ? "Mostrando la operación registrada."
+        : `Mostrando las ${historyCount} operaciones registradas.`;
+  } else {
+    historyNote.textContent =
+      historyCount === 1
+        ? "Mostrando la operación más reciente."
+        : `Mostrando las ${historyCount} operaciones más recientes.`;
+  }
   historyMore.hidden = historyExhausted;
   updateOnboarding();
 }
@@ -495,7 +537,7 @@ async function showOperation(operationId) {
     row.append(name);
 
     const destination = document.createElement("td");
-    destination.append(el("code", item.destination ?? "—"));
+    destination.append(item.destination ? pathCode(item.destination) : el("code", "—"));
     row.append(destination);
     row.append(el("td", statusLabel(item.status)));
     row.append(el("td", item.error ?? "—"));
@@ -529,11 +571,15 @@ async function undoCurrent() {
       true,
     );
     setStatus(
-      `Operación ${result.operation_id}: ${result.undone} deshechos, ${result.failed} fallidos.`,
+      `Operación ${result.operation_id}: ${
+        result.undone === 1 ? "1 deshecho" : `${result.undone} deshechos`
+      }, ${result.failed === 1 ? "1 fallido" : `${result.failed} fallidos`}.`,
     );
     if (result.errors.length > 0) {
       setError(
-        `${result.errors.length} archivos no se pudieron deshacer:`,
+        result.errors.length === 1
+          ? "1 archivo no se pudo deshacer:"
+          : `${result.errors.length} archivos no se pudieron deshacer:`,
         result.errors.map((error) => `${error.source}: ${error.message}`),
       );
     }
@@ -571,20 +617,16 @@ confirmApply.addEventListener("click", () => {
       { confirm: true, items: planItems },
       true,
     );
-    let message = `Operación ${result.operation_id}: ${result.applied} movidos, ${result.failed} fallidos.`;
+    let message = `Operación ${result.operation_id}: ${
+      result.applied === 1 ? "1 movido" : `${result.applied} movidos`
+    }, ${result.failed === 1 ? "1 fallido" : `${result.failed} fallidos`}.`;
     if (result.pending_delete > 0) {
       message += ` ${result.pending_delete} con borrado pendiente.`;
     }
-    if ((result.problems ?? []).length > 0) {
-      message += ` ${result.problems.length} quedaron fuera por problemas.`;
-    }
     setStatus(message);
-    const details = [
-      ...(result.problems ?? []).map(
-        (problem) => `${problem.source}: ${problem.message}`,
-      ),
-      ...result.errors.map((error) => `${error.source}: ${error.message}`),
-    ];
+    const details = result.errors.map(
+      (error) => `${error.source}: ${error.message}`,
+    );
     if (details.length > 0) {
       setError("Algunos archivos no se movieron:", details);
     }

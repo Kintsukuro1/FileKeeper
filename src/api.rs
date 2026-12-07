@@ -60,8 +60,20 @@ impl ApiError {
     }
 
     fn with_problems(message: impl Into<String>, problems: Value) -> Self {
+        Self::with_problems_status(StatusCode::BAD_REQUEST, message, problems)
+    }
+
+    fn conflict_with_problems(message: impl Into<String>, problems: Value) -> Self {
+        Self::with_problems_status(StatusCode::CONFLICT, message, problems)
+    }
+
+    fn with_problems_status(
+        status: StatusCode,
+        message: impl Into<String>,
+        problems: Value,
+    ) -> Self {
         Self {
-            status: StatusCode::BAD_REQUEST,
+            status,
             detail: json!({ "detail": { "message": message.into(), "problems": problems } }),
         }
     }
@@ -622,12 +634,13 @@ async fn organize_apply(
                 if let Some(expected_size) = item.size {
                     if let Ok(metadata) = fs::metadata(&item.source) {
                         if metadata.len() != expected_size {
-                            return Err(ApiError::new(
-                                StatusCode::CONFLICT,
-                                format!(
-                                    "{} cambió de tamaño desde que se planificó; volvé a planificar.",
-                                    item.source
-                                ),
+                            return Err(ApiError::conflict_with_problems(
+                                "Un archivo cambió desde que se planificó",
+                                json!([{
+                                    "source": item.source,
+                                    "code": "tamano_cambiado",
+                                    "message": "el tamaño cambió; volvé a planificar"
+                                }]),
                             ));
                         }
                     }
