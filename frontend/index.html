@@ -19,6 +19,7 @@
       <div class="watcher">
         <span id="watcher-state" class="badge" role="status" aria-live="polite">Watcher…</span>
         <span id="watcher-detail" class="muted"></span>
+        <button id="watcher-pause" type="button" class="small" hidden>Pausar</button>
       </div>
     </div>
     <p class="muted">Ordena Descargas sin borrar a ciegas. Todo queda en tu equipo.</p>
@@ -202,12 +203,26 @@
             <caption id="cleanup-top-caption">Top de archivos</caption>
             <thead>
               <tr>
+                <th scope="col">Elegir</th>
                 <th scope="col">Archivo</th>
                 <th scope="col">Tamaño</th>
               </tr>
             </thead>
             <tbody id="cleanup-top"></tbody>
           </table>
+        </div>
+        <div class="actions">
+          <button id="cleanup-quarantine-start" type="button" disabled>Preparar cuarentena</button>
+        </div>
+
+        <div id="cleanup-quarantine" class="confirmation" hidden>
+          <h3 id="cleanup-quarantine-title" tabindex="-1">Confirmar cuarentena</h3>
+          <p id="cleanup-quarantine-summary"></p>
+          <p class="muted">Se puede deshacer desde Historial mientras la cuarentena esté vigente.</p>
+          <div class="actions">
+            <button id="cleanup-quarantine-confirm" type="button" class="primary">Mover a cuarentena</button>
+            <button id="cleanup-quarantine-cancel" type="button">Cancelar</button>
+          </div>
         </div>
 
         <details id="cleanup-duplicates-details" hidden>

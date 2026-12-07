@@ -37,7 +37,7 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Cachés de desarrollo.
 - [ ] Cachés de navegadores.
 - [ ] Integración con Docker (solo lectura).
-- [ ] Cuarentena y undo.
+- [x] Cuarentena y undo (retención automática pendiente).
 - [ ] Tests de seguridad: links, permisos, rutas largas.
 
 ## Fase 3 — UI

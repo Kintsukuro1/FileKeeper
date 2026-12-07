@@ -167,6 +167,8 @@ async function main() {
         errorItems: [...document.querySelectorAll("#error-list li")].map((node) => node.textContent),
         watcher: text("#watcher-state"),
         watcherDetail: text("#watcher-detail"),
+        watcherPauseText: text("#watcher-pause"),
+        watcherPauseHidden: hidden("#watcher-pause"),
         watchRoot: text("#watch-root"),
         onboardingHidden: hidden("#onboarding"),
         confirmationHidden: hidden("#confirmation"),
@@ -484,6 +486,43 @@ async function main() {
     check("limpieza muestra archivos grandes", cleanup.top > 0);
     check("limpieza dry-run no falla", cleanup.status.includes("No se modificó"));
     await screenshot("08-limpieza.png");
+
+    const selectedPath = await evaluate(
+      "document.querySelector('#cleanup-top tr th code').textContent",
+    );
+    assert(fs.existsSync(selectedPath), "el archivo seleccionado no existe");
+    await evaluate(
+      "document.querySelector('#cleanup-top input[type=checkbox]').click()",
+    );
+    check(
+      "la selección habilita cuarentena",
+      await evaluate("!document.getElementById('cleanup-quarantine-start').disabled"),
+    );
+    await click("#cleanup-quarantine-start");
+    await waitFor("confirmación de cuarentena", async () =>
+      evaluate("!document.getElementById('cleanup-quarantine').hidden"), 10000);
+    check(
+      "la cuarentena avisa que es reversible",
+      (await evaluate("document.getElementById('cleanup-quarantine-summary').textContent")).includes(
+        "No se borran",
+      ),
+    );
+    await click("#cleanup-quarantine-confirm");
+    await waitFor("cuarentena creada", async () =>
+      evaluate("document.getElementById('cleanup-status').textContent.includes('Cuarentena creada')"), 20000);
+    check("el archivo sale de la raíz", !fs.existsSync(selectedPath));
+    check(
+      "el reporte se oculta tras cuarentena",
+      await evaluate("document.getElementById('cleanup-report').hidden"),
+    );
+
+    await click("#operations-body tr:first-child button");
+    await waitFor("detalle de cuarentena", async () =>
+      evaluate("!document.getElementById('operation-detail').hidden"), 10000);
+    await click("#undo-button");
+    await waitFor("undo de cuarentena", async () =>
+      evaluate("document.getElementById('status').textContent.includes('1 deshecho')"), 20000);
+    check("undo restaura el archivo en cuarentena", fs.existsSync(selectedPath));
   } else if (MODE === "start") {
     await waitFor("watcher activo", async () => (await state()).watcher.includes("Watcher activo"), 20000);
     await waitFor(
@@ -495,7 +534,18 @@ async function main() {
     check("onboarding visible al inicio", !current.onboardingHidden);
     check("historial vacío al inicio", current.historyRows === 0);
     check("watcher informa última pasada", current.watcherDetail.includes("Última pasada"));
+    check("watcher ofrece pausa", !current.watcherPauseHidden && current.watcherPauseText === "Pausar");
     await screenshot("10-watcher-inicio.png");
+
+    await click("#watcher-pause");
+    await waitFor("watcher pausado", async () => {
+      const value = await state();
+      return value.watcherPauseText === "Reanudar" && value.watcherDetail.includes("pausa");
+    }, 15000);
+    check("la pausa crea el flag compartido", fs.existsSync(path.join(DATA, "watcher.pause")));
+    await click("#watcher-pause");
+    await waitFor("watcher reanudado", async () => (await state()).watcherPauseText === "Pausar", 15000);
+    check("la reanudación borra el flag", !fs.existsSync(path.join(DATA, "watcher.pause")));
 
     fs.writeFileSync(path.join(ROOT, "auto.pdf"), "pdf");
     await waitFor("auto-refresh de historial", async () => {

@@ -25,6 +25,7 @@ const MAX_ATTEMPTS: u32 = 3;
 #[derive(Debug, Clone, Default)]
 pub struct WatcherStatus {
     pub running: bool,
+    pub paused: bool,
     pub started_at: Option<String>,
     pub last_tick: Option<String>,
     pub last_operation: Option<i64>,
@@ -138,9 +139,27 @@ pub fn run(
         "info",
         &format!("watcher inicio root={}", initial.watch_root.display()),
     );
+    if let Ok(initial_status) = status.lock() {
+        write_heartbeat(settings, &initial.watch_root, &initial_status);
+    }
 
     loop {
         let current_config = read_config(&config);
+        let paused = paused_path(&settings.data_dir).exists();
+        if let Ok(mut current) = status.lock() {
+            current.paused = paused;
+        }
+        if paused {
+            if let Ok(mut current) = status.lock() {
+                current.last_tick = Some(journal::utc_now());
+                write_heartbeat(settings, &current_config.watch_root, &current);
+            }
+            if once {
+                break;
+            }
+            sleep(tick);
+            continue;
+        }
         let roots = (
             current_config.watch_root.clone(),
             current_config.destination_root.clone(),
@@ -216,6 +235,7 @@ pub fn run(
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     current.last_operation = Some(result.operation_id);
+                    write_heartbeat(settings, &current_config.watch_root, &current);
                 }
                 update_archive(&conn, &mut archive, &mut cache, &plan, result.operation_id)?;
 
@@ -259,6 +279,7 @@ pub fn run(
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             current.last_tick = Some(journal::utc_now());
+            write_heartbeat(settings, &current_config.watch_root, &current);
         }
 
         if once {
@@ -271,7 +292,65 @@ pub fn run(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     current.running = false;
+    let root = read_config(&config).watch_root;
+    write_heartbeat(settings, &root, &current);
     Ok(())
+}
+
+fn heartbeat_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("watcher.json")
+}
+
+pub fn paused_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("watcher.pause")
+}
+
+pub fn set_paused(data_dir: &Path, paused: bool) -> io::Result<()> {
+    fs::create_dir_all(data_dir)?;
+    let path = paused_path(data_dir);
+    if paused {
+        fs::write(path, b"paused\n")
+    } else if path.exists() {
+        fs::remove_file(path)
+    } else {
+        Ok(())
+    }
+}
+
+pub fn read_heartbeat(data_dir: &Path) -> Option<serde_json::Value> {
+    let path = heartbeat_path(data_dir);
+    let metadata = fs::metadata(&path).ok()?;
+    let age = metadata.modified().ok()?.elapsed().ok()?;
+    if age > Duration::from_secs(10) {
+        return None;
+    }
+    let text = fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn write_heartbeat(settings: &Settings, root: &Path, status: &WatcherStatus) {
+    if fs::create_dir_all(&settings.data_dir).is_err() {
+        return;
+    }
+    let Ok(text) = serde_json::to_string(&serde_json::json!({
+        "running": status.running,
+        "paused": status.paused,
+        "started_at": status.started_at,
+        "last_tick": status.last_tick,
+        "last_operation": status.last_operation,
+        "error": status.error,
+        "root": root.to_string_lossy(),
+    })) else {
+        return;
+    };
+    let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&settings.data_dir) else {
+        return;
+    };
+    let _ = std::io::Write::write_all(&mut tmp, text.as_bytes()).and_then(|_| {
+        tmp.persist(heartbeat_path(&settings.data_dir))
+            .map(|_| ())
+            .map_err(|error| error.error)
+    });
 }
 
 fn read_config(config: &Arc<RwLock<OrganizeConfig>>) -> OrganizeConfig {

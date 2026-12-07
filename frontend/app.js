@@ -11,6 +11,7 @@ const errorText = document.getElementById("error-text");
 const errorList = document.getElementById("error-list");
 const watcherState = document.getElementById("watcher-state");
 const watcherDetail = document.getElementById("watcher-detail");
+const watcherPause = document.getElementById("watcher-pause");
 const onboarding = document.getElementById("onboarding");
 const planButton = document.getElementById("plan-button");
 const planCancel = document.getElementById("plan-cancel");
@@ -77,6 +78,12 @@ const cleanupWarningsSummary = document.getElementById("cleanup-warnings-summary
 const cleanupWarningsList = document.getElementById("cleanup-warnings-list");
 const cleanupExportJson = document.getElementById("cleanup-export-json");
 const cleanupExportMd = document.getElementById("cleanup-export-md");
+const cleanupQuarantineStart = document.getElementById("cleanup-quarantine-start");
+const cleanupQuarantine = document.getElementById("cleanup-quarantine");
+const cleanupQuarantineTitle = document.getElementById("cleanup-quarantine-title");
+const cleanupQuarantineSummary = document.getElementById("cleanup-quarantine-summary");
+const cleanupQuarantineConfirm = document.getElementById("cleanup-quarantine-confirm");
+const cleanupQuarantineCancel = document.getElementById("cleanup-quarantine-cancel");
 
 const HISTORY_PAGE = 25;
 const PLAN_PREVIEW = 200;
@@ -90,6 +97,7 @@ let historyExhausted = false;
 let hasPlanned = false;
 let watcherKnown = false;
 let lastWatcherOperation = null;
+let watcherPaused = false;
 
 function setStatus(message) {
   statusEl.textContent = message;
@@ -290,11 +298,24 @@ function renderWatcher(status) {
     if (watcher.last_operation) {
       detailText += ` · Operación #${watcher.last_operation}`;
     }
-  } else if (watcher.lock_held) {
+    if (watcher.paused) detailText += " · en pausa";
+  } else if (watcher.lock_held || watcher.external) {
     label = "Watcher activo";
     className = "badge ok";
-    detailText = "Corriendo en otro proceso (filekeeper watch).";
+    detailText = watcher.last_tick
+      ? `Otro proceso · última pasada ${formatTime(watcher.last_tick)}`
+      : "Corriendo en otro proceso (filekeeper watch).";
+    if (watcher.paused) detailText += " · en pausa";
   }
+
+  watcherPaused = Boolean(watcher.paused);
+  const active = Boolean(watcher.running || watcher.lock_held || watcher.external);
+  watcherPause.hidden = !active;
+  watcherPause.textContent = watcherPaused ? "Reanudar" : "Pausar";
+  watcherPause.setAttribute(
+    "aria-label",
+    watcherPaused ? "Reanudar el watcher" : "Pausar el watcher",
+  );
 
   if (watcherState.textContent !== label) watcherState.textContent = label;
   watcherState.className = className;
@@ -732,9 +753,18 @@ async function undoCurrent() {
 
 let cleanupJobId = null;
 let cleanupLastReport = null;
+const cleanupSelection = new Map();
+
+function updateCleanupSelection() {
+  cleanupQuarantineStart.disabled = cleanupSelection.size === 0;
+  if (cleanupSelection.size === 0) cleanupQuarantine.hidden = true;
+}
 
 function renderCleanup(report) {
   cleanupLastReport = report;
+  cleanupSelection.clear();
+  cleanupQuarantine.hidden = true;
+  updateCleanupSelection();
   cleanupReport.hidden = false;
   cleanupSummary.textContent =
     `${plural(report.files, "archivo", "archivos")}, ${formatBytes(report.bytes)}. ` +
@@ -756,9 +786,30 @@ function renderCleanup(report) {
   cleanupTop.replaceChildren();
   for (const file of report.top_files) {
     const row = document.createElement("tr");
+    const select = document.createElement("td");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.setAttribute("aria-label", `Elegir ${basename(file.path)}`);
+    checkbox.checked = cleanupSelection.has(file.path);
+    checkbox.disabled = Boolean(file.duplicate);
+    if (file.duplicate) {
+      checkbox.title = "Archivo duplicado: elegí desde Revisar o conservá una copia";
+    }
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) cleanupSelection.set(file.path, file.size);
+      else cleanupSelection.delete(file.path);
+      updateCleanupSelection();
+    });
+    select.append(checkbox);
+    row.append(select);
     const path = document.createElement("th");
     path.scope = "row";
     path.append(pathCode(file.path));
+    if (file.duplicate) {
+      const note = el("span", " · duplicado");
+      note.className = "review-warning";
+      path.append(note);
+    }
     row.append(path);
     row.append(el("td", formatBytes(file.size)));
     cleanupTop.append(row);
@@ -898,7 +949,60 @@ cleanupExportMd.addEventListener("click", () => {
   );
 });
 
+cleanupQuarantineStart.addEventListener("click", () => {
+  if (cleanupSelection.size === 0) return;
+  const bytes = [...cleanupSelection.values()].reduce((total, size) => total + size, 0);
+  cleanupQuarantineSummary.textContent =
+    `${plural(cleanupSelection.size, "archivo", "archivos")} (${formatBytes(bytes)}) ` +
+    "se moverán a cuarentena. No se borran.";
+  cleanupQuarantine.hidden = false;
+  cleanupQuarantineTitle.focus();
+});
+
+cleanupQuarantineCancel.addEventListener("click", () => {
+  cleanupQuarantine.hidden = true;
+});
+
+cleanupQuarantineConfirm.addEventListener("click", async () => {
+  if (!cleanupLastReport || cleanupSelection.size === 0) return;
+  cleanupQuarantineConfirm.disabled = true;
+  try {
+    const result = await api(
+      "POST",
+      "/api/cleanup/quarantine",
+      {
+        root: cleanupLastReport.root,
+        confirm: true,
+        items: [...cleanupSelection].map(([path, size]) => ({ path, size })),
+      },
+      true,
+    );
+    cleanupStatus.textContent =
+      `Cuarentena creada: ${plural(result.applied, "archivo", "archivos")}. ` +
+      "Podés deshacerlo desde Historial.";
+    cleanupSelection.clear();
+    updateCleanupSelection();
+    cleanupQuarantine.hidden = true;
+    cleanupReport.hidden = true;
+    await refreshHistory();
+  } catch (error) {
+    cleanupStatus.textContent = "No se pudo crear la cuarentena.";
+    showError(error);
+  } finally {
+    cleanupQuarantineConfirm.disabled = false;
+  }
+});
+
 let planJobId = null;
+
+watcherPause.addEventListener("click", () => {
+  busy(watcherPause, async () => {
+    const paused = !watcherPaused;
+    await api("POST", "/api/watcher/pause", { paused }, true);
+    setStatus(paused ? "Watcher en pausa." : "Watcher reanudado.");
+    await refreshStatus();
+  });
+});
 
 planButton.addEventListener("click", () => {
   busy(planButton, async () => {

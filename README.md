@@ -8,7 +8,8 @@ Nace de las ideas 28 y 29 de `Desktop/ideas.md`.
 - **Bandeja** (idea 28): clasifica Descargas, detecta duplicados, manda los
   casos dudosos a `Revisar/` y permite deshacer. Implementada.
 - **Limpieza** (idea 29): escanea el disco, explica qué ocupa espacio y propone
-  limpieza segura. Dry-run implementado; cuarentena/borrado seguro, pendiente.
+  limpieza segura. Dry-run y cuarentena con undo implementados; retención y
+  purga automática, pendientes.
 
 Comparten inventario, reglas, journal, capa de operaciones seguras y la UI.
 Separarlas duplicaría la mitad del código y crearía dos formas distintas de
@@ -34,8 +35,11 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Journal con versión de esquema, backup consistente y log local rotativo.
 - Limpieza dry-run: categorías, top de archivos, duplicados por hash, reporte
   JSON/Markdown, progreso y cancelación por jobs.
+- Cuarentena reversible para los ítems elegidos, con undo desde el historial y
+  protección de la última copia de un duplicado.
+- Watcher con heartbeat y pausa/reanudación compartida.
 
-143 tests Rust, 54 checks de UI headless, `cargo clippy -D warnings` y
+148 tests Rust, 62 checks de UI headless, `cargo clippy -D warnings` y
 `cargo fmt --check` limpios.
 
 La Limpieza ya tiene escaneo dry-run y reporte. Todavía no hay borrado ni

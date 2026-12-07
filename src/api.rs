@@ -1,6 +1,6 @@
 //! API local. Lectura abierta con Host validado; escritura con token local.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -251,6 +251,26 @@ struct CleanupRequest {
     max_files: Option<u64>,
 }
 
+#[derive(Debug, Deserialize)]
+struct QuarantineItem {
+    path: String,
+    size: Option<u64>,
+    sha256: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct QuarantineRequest {
+    root: String,
+    items: Vec<QuarantineItem>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct PauseRequest {
+    paused: bool,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -349,10 +369,12 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/static/style.css", get(style_css))
         .route("/health", get(health))
         .route("/api/status", get(api_status))
+        .route("/api/watcher/pause", post(set_watcher_paused))
         .route("/api/jobs/{id}", get(get_job))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/organize-plan", post(organize_plan_job))
         .route("/api/jobs/cleanup-scan", post(cleanup_scan_job))
+        .route("/api/cleanup/quarantine", post(cleanup_quarantine))
         .route("/api/settings", get(api_settings).put(update_settings))
         .route("/api/rules", get(api_rules).put(update_rules))
         .route("/api/operations", get(list_operations))
@@ -518,6 +540,7 @@ fn settings_json(settings: &Settings, config: &OrganizeConfig) -> Value {
 fn watcher_json(status: &WatcherStatus, lock_held: bool) -> Value {
     json!({
         "running": status.running,
+        "paused": status.paused,
         "lock_held": lock_held,
         "started_at": status.started_at,
         "last_tick": status.last_tick,
@@ -557,8 +580,27 @@ async fn api_status(State(state): State<Arc<AppState>>) -> Json<Value> {
         .map(|guard| guard.clone())
         .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
     let lock_held = watcher_lock_held(&state.settings.data_dir);
+    let mut watcher = watcher_json(&status, lock_held);
+    watcher["paused"] = json!(watcher::paused_path(&state.settings.data_dir).exists());
+    if lock_held && !status.running {
+        if let Some(external) = watcher::read_heartbeat(&state.settings.data_dir) {
+            watcher["external"] = json!(true);
+            for key in [
+                "started_at",
+                "last_tick",
+                "last_operation",
+                "paused",
+                "root",
+                "error",
+            ] {
+                if let Some(value) = external.get(key) {
+                    watcher[key] = value.clone();
+                }
+            }
+        }
+    }
     Json(json!({
-        "watcher": watcher_json(&status, lock_held),
+        "watcher": watcher,
         "rules_error": config.rules_error,
         "recursive": config.recursive,
     }))
@@ -572,6 +614,19 @@ async fn get_job(
         Some(job) => Ok(Json(json!(job))),
         None => Err(ApiError::new(StatusCode::NOT_FOUND, "No existe el job")),
     }
+}
+
+async fn set_watcher_paused(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<PauseRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    watcher::set_paused(&state.settings.data_dir, body.paused).map_err(ApiError::from_io)?;
+    if let Ok(mut status) = state.watcher.lock() {
+        status.paused = body.paused;
+    }
+    Ok(Json(json!({ "paused": body.paused })))
 }
 
 async fn cancel_job(
@@ -631,6 +686,125 @@ async fn cleanup_scan_job(
         serde_json::to_value(report).map_err(|error| error.to_string())
     });
     Ok(Json(json!({ "job_id": job_id })))
+}
+
+async fn cleanup_quarantine(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<QuarantineRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    if !body.confirm {
+        return Err(ApiError::bad_request(
+            "confirmá la cuarentena para mover los archivos",
+        ));
+    }
+    if body.items.is_empty() {
+        return Err(ApiError::bad_request("no hay archivos seleccionados"));
+    }
+    let root = fs::canonicalize(&body.root)
+        .map_err(|error| ApiError::bad_request(format!("No existe la raíz: {error}")))?;
+    let root = strip_verbatim(&root);
+    if !root.is_dir() {
+        return Err(ApiError::bad_request("La raíz no es una carpeta"));
+    }
+    let quarantine_root = std::path::absolute(&state.settings.data_dir)
+        .unwrap_or_else(|_| state.settings.data_dir.clone())
+        .join("quarantine");
+    let batch = quarantine_root.join(batch_name());
+    let mut requests = Vec::with_capacity(body.items.len());
+    for item in &body.items {
+        let source = fs::canonicalize(&item.path)
+            .map_err(|error| ApiError::bad_request(format!("No existe {}: {error}", item.path)))?;
+        let source = strip_verbatim(&source);
+        if !is_within(&source, std::slice::from_ref(&root)) {
+            return Err(ApiError::bad_request(
+                "Todos los archivos deben estar dentro de la raíz escaneada",
+            ));
+        }
+        if is_link_like(&source) {
+            return Err(ApiError::bad_request("No se mueven links a cuarentena"));
+        }
+        let name = source
+            .file_name()
+            .map(|name| name.to_os_string())
+            .unwrap_or_else(|| "archivo".into());
+        requests.push(MoveRequest {
+            source,
+            destination: batch.join(name),
+            sha256: item.sha256.clone(),
+        });
+        if let Some(expected) = item.size {
+            if let Ok(metadata) = fs::metadata(&item.path) {
+                if metadata.len() != expected {
+                    return Err(ApiError::bad_request(format!(
+                        "{} cambió de tamaño; volvé a escanear",
+                        item.path
+                    )));
+                }
+            }
+        }
+    }
+
+    let plan = plan_moves(&requests, &[root.clone(), quarantine_root.clone()], false)?;
+    if !plan.problems.is_empty() {
+        return Err(ApiError::with_problems(
+            "no se puede mover todo a cuarentena",
+            json!(plan.problems.iter().map(problem_json).collect::<Vec<_>>()),
+        ));
+    }
+    if plan.items.is_empty() {
+        return Err(ApiError::bad_request("no hay archivos para mover"));
+    }
+
+    // Nunca dejar un grupo de duplicados sin ninguna copia. Se escanean solo
+    // los tamaños seleccionados para no hashear el disco entero.
+    let selected: HashSet<PathBuf> = requests
+        .iter()
+        .map(|request| request.source.clone())
+        .collect();
+    let selected_sizes: HashSet<u64> = requests
+        .iter()
+        .filter_map(|request| fs::metadata(&request.source).ok().map(|meta| meta.len()))
+        .filter(|size| *size > 0)
+        .collect();
+    if !selected_sizes.is_empty() {
+        let candidates: Vec<FileEntry> = scan(&root, DEFAULT_SKIP_DIRS)
+            .map_err(|error| ApiError::internal(error.to_string()))?
+            .into_iter()
+            .filter(|entry| selected_sizes.contains(&entry.size))
+            .collect();
+        let duplicates = find_duplicates(&candidates, &[]);
+        for group in duplicates.groups {
+            if group
+                .files
+                .iter()
+                .all(|path| selected.contains(path.as_path()))
+            {
+                return Err(ApiError::bad_request(format!(
+                    "No se puede mover la última copia del duplicado {}",
+                    group.keeper.display()
+                )));
+            }
+        }
+    }
+
+    let mut conn = journal::open_journal(&state.settings)?;
+    let note = format!("cuarentena {}", root.display());
+    let result = apply_plan(&mut conn, &plan, "quarantine", Some(&note))?;
+    let mut payload = apply_json(&result);
+    payload["quarantine"] = json!(batch.to_string_lossy());
+    Ok(Json(payload))
+}
+
+fn batch_name() -> String {
+    let mut bytes = [0_u8; 4];
+    let _ = getrandom::fill(&mut bytes);
+    format!(
+        "batch-{}-{}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S"),
+        hex::encode(bytes)
+    )
 }
 
 async fn update_settings(
@@ -1036,7 +1210,20 @@ async fn operation_undo(
     state.check_token(&headers)?;
     let conn = journal::open_journal(&state.settings)?;
     let config = current_config(&state);
-    let result = undo_operation(&conn, operation_id, &config.allowed_roots())?;
+    let mut roots = config.allowed_roots();
+    if let Ok(items) = journal::list_items(&conn, operation_id, None) {
+        for item in items {
+            if let Some(parent) = item.source.parent() {
+                roots.push(parent.to_path_buf());
+            }
+            if let Some(destination) = item.destination {
+                if let Some(parent) = destination.parent() {
+                    roots.push(parent.to_path_buf());
+                }
+            }
+        }
+    }
+    let result = undo_operation(&conn, operation_id, &roots)?;
     Ok(Json(json!({
         "operation_id": result.operation_id,
         "undone": result.undone,

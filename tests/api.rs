@@ -618,6 +618,164 @@ async fn job_cleanup_escanea_sin_modificar() {
 }
 
 #[tokio::test]
+async fn cuarentena_mueve_y_undo_restaura() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let file = settings.downloads_root.join("temporal.bin");
+    fs::write(&file, vec![1_u8; 16]).unwrap();
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/cleanup/quarantine",
+        Some(&token(&settings)),
+        Some(json!({
+            "confirm": true,
+            "root": settings.downloads_root.to_string_lossy(),
+            "items": [{
+                "path": file.to_string_lossy(),
+                "size": 16
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["applied"], 1);
+    let operation_id = body["operation_id"].as_i64().unwrap();
+    let quarantine = PathBuf::from(body["quarantine"].as_str().unwrap());
+    assert!(!file.exists());
+    assert!(quarantine.exists());
+
+    let (status, undo) = send(
+        &app,
+        "POST",
+        &format!("/api/operations/{operation_id}/undo"),
+        Some(&token(&settings)),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(undo["undone"], 1);
+    assert!(file.exists());
+}
+
+#[tokio::test]
+async fn cuarentena_no_borra_la_ultima_copia_de_un_duplicado() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let first = settings.downloads_root.join("a.txt");
+    let second = settings.downloads_root.join("b.txt");
+    fs::write(&first, "mismo").unwrap();
+    fs::write(&second, "mismo").unwrap();
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/cleanup/quarantine",
+        Some(&token(&settings)),
+        Some(json!({
+            "confirm": true,
+            "root": settings.downloads_root.to_string_lossy(),
+            "items": [
+                { "path": first.to_string_lossy(), "size": 5 },
+                { "path": second.to_string_lossy(), "size": 5 }
+            ]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(first.exists());
+    assert!(second.exists());
+}
+
+#[tokio::test]
+async fn cuarentena_rechaza_archivo_fuera_de_la_raiz() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let outside = dir.path().join("afuera.bin");
+    fs::write(&outside, "x").unwrap();
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/cleanup/quarantine",
+        Some(&token(&settings)),
+        Some(json!({
+            "confirm": true,
+            "root": settings.downloads_root.to_string_lossy(),
+            "items": [{ "path": outside.to_string_lossy() }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(outside.exists());
+}
+
+#[tokio::test]
+async fn watcher_pausa_y_reanuda() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/watcher/pause",
+        Some(&token(&settings)),
+        Some(json!({ "paused": true })),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["paused"], true);
+    assert!(settings.data_dir.join("watcher.pause").exists());
+    let (_, status_body) = send(&app, "GET", "/api/status", None, None, "127.0.0.1").await;
+    assert_eq!(status_body["watcher"]["paused"], true);
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/watcher/pause",
+        Some(&token(&settings)),
+        Some(json!({ "paused": false })),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!settings.data_dir.join("watcher.pause").exists());
+}
+
+#[tokio::test]
+async fn watcher_pausa_requiere_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings).unwrap();
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/watcher/pause",
+        None,
+        Some(json!({ "paused": true })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn job_inexistente_da_404() {
     let dir = tempfile::tempdir().unwrap();
     let settings = settings(dir.path());

@@ -66,6 +66,8 @@ pub struct CategoryReport {
 pub struct TopFile {
     pub path: String,
     pub size: u64,
+    #[serde(default)]
+    pub duplicate: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -175,6 +177,14 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
             accumulator
                 .warnings
                 .push(format!("{}: {}", warning.0.display(), warning.1));
+        }
+        let duplicate_paths: std::collections::HashSet<PathBuf> = scan
+            .groups
+            .iter()
+            .flat_map(|group| group.files.iter().cloned())
+            .collect();
+        for file in &mut top_files {
+            file.duplicate = duplicate_paths.contains(Path::new(&file.path));
         }
         for group in scan.groups {
             duplicate_bytes += group.size.saturating_mul(group.copies.len() as u64);
@@ -325,6 +335,7 @@ fn walk(
         accumulator.top.push(TopFile {
             path: path.to_string_lossy().into_owned(),
             size: metadata.len(),
+            duplicate: false,
         });
         accumulator.entries.push(FileEntry {
             path: path.clone(),
