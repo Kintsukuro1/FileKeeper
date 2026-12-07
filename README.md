@@ -40,13 +40,13 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Cuarentena reversible para los ítems elegidos, con undo desde el historial,
   protección de la última copia y purga explícita por retención.
 - MIME por contenido como fallback cuando la extensión no alcanza.
-- Extracción ZIP segura y manual (zip-slip, symlinks y límites), desactivada
-  por defecto con `unpack_archives`.
+- Extracción ZIP segura, manual y automática con `unpack_archives`; el undo
+  restaura el ZIP y borra la carpeta extraída. Desactivada por defecto.
 - Watcher con heartbeat y pausa/reanudación compartida.
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-165 tests Rust, 65 checks de UI headless (incluye 390px, modo claro y nombres
+168 tests Rust, 65 checks de UI headless (incluye 390px, modo claro y nombres
 accesibles), `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por

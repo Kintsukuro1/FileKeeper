@@ -353,6 +353,42 @@ fn unpack_extrae_zip_en_directorio_nuevo() {
 }
 
 #[test]
+fn watch_once_extrae_zip_si_esta_habilitado() {
+    use std::io::Write;
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
+
+    let env = Env::new();
+    let archive = env.downloads.join("paquete.zip");
+    let file = fs::File::create(&archive).unwrap();
+    let mut zip = ZipWriter::new(file);
+    zip.start_file("hola.txt", SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"hola").unwrap();
+    zip.finish().unwrap();
+
+    let output = env.run(&[
+        "watch",
+        "--once",
+        "--stable-seconds",
+        "0",
+        "--tick-seconds",
+        "1",
+    ]);
+
+    assert!(output.status.success(), "{}", combined(&output));
+    assert!(!archive.exists());
+    let extracted = env
+        .downloads
+        .join("Clasificado")
+        .join("comprimidos")
+        .join(current_year().to_string())
+        .join("paquete")
+        .join("hola.txt");
+    assert_eq!(fs::read(extracted).unwrap(), b"hola");
+}
+
+#[test]
 fn quarantine_purge_requiere_confirmacion_y_borra_solo_viejo() {
     let env = Env::new();
     let batch = env.data.join("quarantine").join("batch-1");

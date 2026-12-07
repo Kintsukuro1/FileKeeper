@@ -460,9 +460,14 @@ function renderPlan(plan) {
   }
 
   const files = plural(plan.items.length, "archivo", "archivos");
+  const archives = plan.archives_to_unpack ?? 0;
+  const archiveNote =
+    archives > 0
+      ? ` ${plural(archives, "ZIP se extraerá", "ZIP se extraerán")} junto al archivo.`
+      : "";
   let summary = `${plan.items.length === 1 ? "Se moverá" : "Se moverán"} ${files} (${formatBytes(
     plan.total_bytes,
-  )}).`;
+  )}).${archiveNote}`;
   if (plan.problems.length > 0) {
     const withProblems = plural(
       plan.problems.length,

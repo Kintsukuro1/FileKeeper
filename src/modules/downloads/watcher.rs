@@ -17,7 +17,9 @@ use crate::core::duplicates::HashCache;
 use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, ScanError, scan};
 use crate::core::journal;
 use crate::core::logging;
-use crate::core::safe_ops::{MoveRequest, Plan, PlanItem, apply_plan, plan_moves};
+use crate::core::safe_ops::{
+    MoveRequest, Plan, PlanItem, apply_plan, apply_plan_with_progress, plan_moves,
+};
 use crate::modules::downloads::organize::{OrganizeConfig, OrganizeError, plan_organize};
 
 const MAX_ATTEMPTS: u32 = 3;
@@ -217,7 +219,15 @@ pub fn run(
                     problems: Vec::new(),
                     allowed_roots: snapshot.plan.allowed_roots.clone(),
                 };
-                let result = apply_plan(&mut conn, &plan, "watch", Some("watch"))?;
+                let result = apply_plan_with_progress(
+                    &mut conn,
+                    &plan,
+                    "watch",
+                    Some("watch"),
+                    None,
+                    None,
+                    current_config.unpack_archives,
+                )?;
                 println!(
                     "Operación {}: {} movidos, {} fallidos",
                     result.operation_id, result.applied, result.failed

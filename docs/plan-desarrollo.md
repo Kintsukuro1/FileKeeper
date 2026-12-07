@@ -66,7 +66,7 @@ checks de UI headless.
 | M1.5 Datos/ops | Completo | Versión de esquema, backup, restore y log |
 | M1.6 CI/UI | Completo | Harness versionado y workflow |
 | M2.1 Jobs | Completo | Plan, apply y escaneos cancelables con progreso |
-| M2.2 MIME/archivos | Parcial | MIME + extracción ZIP manual segura; integración automática al watcher pendiente |
+| M2.2 MIME/archivos | Parcial | MIME + extracción ZIP automática segura con undo; 7z/RAR pendientes |
 | M2.3 Watcher | Completo | Heartbeat, pausa/reanudación |
 | M3 Limpieza dry-run | Completo | Categorías, top, duplicados, reporte y UI |
 | M4 Cuarentena | Completo | Undo, última copia y purga CLI |

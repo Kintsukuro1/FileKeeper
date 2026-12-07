@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
 
+use crate::core::archive;
 use crate::core::hashing::sha256_file;
 use crate::core::inventory::is_link_like;
 use crate::core::journal::{self, NewItem, OperationItem};
@@ -243,7 +244,7 @@ pub fn apply_plan(
     kind: &str,
     note: Option<&str>,
 ) -> Result<ApplyResult, SafeOpsError> {
-    apply_plan_with_progress(conn, plan, kind, note, None, None)
+    apply_plan_with_progress(conn, plan, kind, note, None, None, false)
 }
 
 pub fn apply_plan_with_progress(
@@ -253,6 +254,7 @@ pub fn apply_plan_with_progress(
     note: Option<&str>,
     cancel: Option<&AtomicBool>,
     progress: Option<&dyn Fn(u64, u64)>,
+    unpack_archives: bool,
 ) -> Result<ApplyResult, SafeOpsError> {
     if !plan.problems.is_empty() {
         return Err(SafeOpsError::PlanRejected(plan.problems.clone()));
@@ -308,6 +310,53 @@ pub fn apply_plan_with_progress(
             }
             break;
         }
+        let mut unpack_output = None;
+        if unpack_archives && is_zip(&plan_item.source) {
+            let output = unpack_destination(&plan_item.destination);
+            match archive::extract_zip(&plan_item.source, &output) {
+                Ok(_) => {
+                    match journal::add_unpack_output(conn, operation_id, &plan_item.source, &output)
+                    {
+                        Ok(()) => unpack_output = Some(output),
+                        Err(error) => {
+                            let _ = fs::remove_dir_all(&output);
+                            let message = format!("no se pudo registrar la extracción: {error}");
+                            journal::mark_item(
+                                conn,
+                                record.id,
+                                journal::ITEM_FAILED,
+                                None,
+                                None,
+                                None,
+                                Some(&message),
+                            )?;
+                            errors.push((plan_item.source.clone(), message));
+                            if let Some(progress) = progress {
+                                progress((index + 1) as u64, total);
+                            }
+                            continue;
+                        }
+                    }
+                }
+                Err(error) => {
+                    let message = format!("ZIP rechazado: {error}");
+                    journal::mark_item(
+                        conn,
+                        record.id,
+                        journal::ITEM_FAILED,
+                        None,
+                        None,
+                        None,
+                        Some(&message),
+                    )?;
+                    errors.push((plan_item.source.clone(), message));
+                    if let Some(progress) = progress {
+                        progress((index + 1) as u64, total);
+                    }
+                    continue;
+                }
+            }
+        }
         match apply_item(conn, plan_item, record, &plan.allowed_roots) {
             Ok(()) => applied += 1,
             Err(SafeOpsError::PendingDelete {
@@ -335,6 +384,10 @@ pub fn apply_plan_with_progress(
                 errors.push((origin, message));
             }
             Err(error) => {
+                if let Some(output) = unpack_output {
+                    let _ = fs::remove_dir_all(&output);
+                    let _ = journal::delete_unpack_output(conn, operation_id, &output);
+                }
                 let message = error.to_string();
                 journal::mark_item(
                     conn,
@@ -445,6 +498,23 @@ pub fn undo_operation(
         .count();
 
     if undone > 0 && remaining.is_empty() {
+        for output in journal::list_unpack_outputs(conn, operation_id)? {
+            if !is_within(&output.output_dir, &roots) {
+                errors.push((
+                    output.output_dir.clone(),
+                    "la carpeta extraída quedó fuera de las raíces permitidas".into(),
+                ));
+                continue;
+            }
+            if output.output_dir.exists() {
+                if let Err(error) = fs::remove_dir_all(&output.output_dir) {
+                    errors.push((
+                        output.output_dir,
+                        format!("no se pudo borrar la extracción: {error}"),
+                    ));
+                }
+            }
+        }
         let mut text = format!("deshecha: {undone} de {} items", pending.len());
         if kept > 0 {
             text.push_str(&format!("; {kept} copia(s) conservada(s) en el destino"));
@@ -941,6 +1011,27 @@ pub(crate) fn strip_verbatim(path: &Path) -> PathBuf {
     }
 }
 
+fn is_zip(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+}
+
+fn unpack_destination(destination: &Path) -> PathBuf {
+    let parent = destination.parent().unwrap_or_else(|| Path::new("."));
+    let stem = destination
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "extraido".into());
+    let mut candidate = parent.join(&stem);
+    let mut suffix = 1;
+    while candidate.exists() {
+        candidate = parent.join(format!("{stem} ({suffix})"));
+        suffix += 1;
+    }
+    candidate
+}
+
 fn is_cross_device(error: &io::Error) -> bool {
     #[cfg(windows)]
     {
@@ -1269,7 +1360,8 @@ mod tests {
         let cancel = AtomicBool::new(true);
 
         let result =
-            apply_plan_with_progress(&mut conn, &plan, "move", None, Some(&cancel), None).unwrap();
+            apply_plan_with_progress(&mut conn, &plan, "move", None, Some(&cancel), None, false)
+                .unwrap();
 
         assert!(result.cancelled);
         assert_eq!(result.applied, 0);

@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::config::Settings;
 use crate::core::hashing::sha256_file;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS operations (
@@ -51,6 +51,16 @@ CREATE TABLE IF NOT EXISTS scans (
     bytes INTEGER NOT NULL DEFAULT 0,
     error TEXT
 );
+
+CREATE TABLE IF NOT EXISTS unpack_outputs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation_id INTEGER NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
+    archive_source TEXT NOT NULL,
+    output_dir TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_unpack_outputs_operation
+    ON unpack_outputs(operation_id);
 "#;
 
 pub const OP_PLANNED: &str = "planned";
@@ -116,6 +126,13 @@ pub struct OperationItem {
     pub sha256: Option<String>,
     pub status: String,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UnpackOutput {
+    pub operation_id: i64,
+    pub archive_source: PathBuf,
+    pub output_dir: PathBuf,
 }
 
 pub fn utc_now() -> String {
@@ -278,6 +295,58 @@ pub fn list_items(
         }
     }
     Ok(items)
+}
+
+pub fn add_unpack_output(
+    conn: &Connection,
+    operation_id: i64,
+    archive_source: &Path,
+    output_dir: &Path,
+) -> Result<(), JournalError> {
+    conn.execute(
+        "INSERT INTO unpack_outputs (operation_id, archive_source, output_dir)
+         VALUES (?1, ?2, ?3)",
+        params![
+            operation_id,
+            archive_source.to_string_lossy(),
+            output_dir.to_string_lossy()
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn delete_unpack_output(
+    conn: &Connection,
+    operation_id: i64,
+    output_dir: &Path,
+) -> Result<(), JournalError> {
+    conn.execute(
+        "DELETE FROM unpack_outputs WHERE operation_id = ?1 AND output_dir = ?2",
+        params![operation_id, output_dir.to_string_lossy()],
+    )?;
+    Ok(())
+}
+
+pub fn list_unpack_outputs(
+    conn: &Connection,
+    operation_id: i64,
+) -> Result<Vec<UnpackOutput>, JournalError> {
+    let mut stmt = conn.prepare(
+        "SELECT operation_id, archive_source, output_dir
+         FROM unpack_outputs WHERE operation_id = ?1 ORDER BY id",
+    )?;
+    let mut rows = stmt.query_map(params![operation_id], |row| {
+        Ok(UnpackOutput {
+            operation_id: row.get("operation_id")?,
+            archive_source: PathBuf::from(row.get::<_, String>("archive_source")?),
+            output_dir: PathBuf::from(row.get::<_, String>("output_dir")?),
+        })
+    })?;
+    let mut outputs = Vec::new();
+    for row in rows.by_ref() {
+        outputs.push(row?);
+    }
+    Ok(outputs)
 }
 
 pub fn mark_item(

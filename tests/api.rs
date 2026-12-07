@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use axum::Router;
@@ -6,6 +7,8 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
 use filekeeper::api::build_app;
 use filekeeper::config::Settings;
@@ -34,6 +37,16 @@ fn token(settings: &Settings) -> String {
         .unwrap()
         .trim()
         .to_string()
+}
+
+fn create_zip(path: &Path, entries: &[(&str, &[u8])]) {
+    let file = fs::File::create(path).unwrap();
+    let mut zip = ZipWriter::new(file);
+    for (name, content) in entries {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(content).unwrap();
+    }
+    zip.finish().unwrap();
 }
 
 async fn send(
@@ -441,6 +454,119 @@ async fn apply_rechaza_destino_fuera_de_las_raices() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(source.exists());
     assert!(!outside.exists());
+}
+
+#[tokio::test]
+async fn apply_unpack_archives_extrae_y_undo_limpia_la_salida() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = settings(dir.path());
+    settings.unpack_archives = true;
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let archive = settings.downloads_root.join("paquete.zip");
+    create_zip(&archive, &[("docs/hola.txt", b"hola")]);
+    let size = fs::metadata(&archive).unwrap().len();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("comprimidos")
+        .join("2026")
+        .join("paquete.zip");
+    let extracted = destination.with_file_name("paquete");
+
+    let (plan_status, plan_body) = send(
+        &app,
+        "POST",
+        "/api/organize/plan",
+        Some(&token),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(plan_status, StatusCode::OK);
+    assert_eq!(plan_body["archives_to_unpack"], 1);
+    assert_eq!(plan_body["unpack_archives"], true);
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": archive.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "size": size
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["applied"], 1);
+    assert!(destination.exists());
+    assert_eq!(fs::read(extracted.join("docs/hola.txt")).unwrap(), b"hola");
+    let operation_id = body["operation_id"].as_i64().unwrap();
+
+    let (status, undo) = send(
+        &app,
+        "POST",
+        &format!("/api/operations/{operation_id}/undo"),
+        Some(&token),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(undo["undone"], 1);
+    assert!(archive.exists());
+    assert!(!destination.exists());
+    assert!(!extracted.exists());
+}
+
+#[tokio::test]
+async fn apply_unpack_rechaza_zip_slip_sin_mover() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = settings(dir.path());
+    settings.unpack_archives = true;
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let archive = settings.downloads_root.join("malo.zip");
+    create_zip(&archive, &[("../fuera.txt", b"malo")]);
+    let size = fs::metadata(&archive).unwrap().len();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("comprimidos")
+        .join("2026")
+        .join("malo.zip");
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": archive.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "size": size
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["failed"], 1);
+    assert!(archive.exists());
+    assert!(!destination.exists());
+    assert!(!destination.with_file_name("fuera.txt").exists());
+    assert!(!destination.with_file_name("malo").exists());
 }
 
 #[tokio::test]

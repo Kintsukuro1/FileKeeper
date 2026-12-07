@@ -1293,8 +1293,15 @@ fn apply_organize(
 
     let mut conn = journal::open_journal(&state.settings)?;
     let note = format!("api organize {}", config.watch_root.display());
-    let result =
-        apply_plan_with_progress(&mut conn, &plan, "organize", Some(&note), cancel, progress)?;
+    let result = apply_plan_with_progress(
+        &mut conn,
+        &plan,
+        "organize",
+        Some(&note),
+        cancel,
+        progress,
+        config.unpack_archives,
+    )?;
     Ok(apply_json(&result))
 }
 
@@ -1378,10 +1385,28 @@ fn plan_payload(snapshot: &OrganizePlan, config: &OrganizeConfig) -> Value {
         })
         .collect();
 
+    let archives_to_unpack = if config.unpack_archives {
+        snapshot
+            .plan
+            .items
+            .iter()
+            .filter(|item| {
+                item.source
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+            })
+            .count()
+    } else {
+        0
+    };
+
     json!({
         "root": config.watch_root.to_string_lossy(),
         "recursive": snapshot.recursive,
         "folders_skipped": snapshot.folders_skipped,
+        "unpack_archives": config.unpack_archives,
+        "archives_to_unpack": archives_to_unpack,
         "items": items,
         "kept": snapshot
             .decisions
