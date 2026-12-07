@@ -42,7 +42,7 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-153 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
+154 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
 `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza ya tiene escaneo dry-run y reporte. Todavía no hay borrado ni
@@ -74,6 +74,12 @@ Backup consistente de la base:
 ```powershell
 .\target\release\filekeeper.exe backup
 # o: .\target\release\filekeeper.exe backup --output D:\backup\filekeeper.db
+```
+
+Restaurar un backup (detené antes la app; crea un backup de seguridad):
+
+```powershell
+.\target\release\filekeeper.exe restore --from D:\backup\filekeeper.db --confirm
 ```
 
 Purga explícita de cuarentena (borra definitivamente solo lo que supere la

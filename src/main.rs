@@ -67,6 +67,13 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Restaura la base desde un backup. Requiere --confirm.
+    Restore {
+        #[arg(long)]
+        from: PathBuf,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// Borra definitivamente archivos de cuarentena más viejos que N días.
     QuarantinePurge {
         #[arg(long, default_value_t = 30)]
@@ -128,6 +135,7 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
         } => organize(path, root, recursive, no_recursive, skip_destination, apply),
         Command::Undo { operation_id, root } => undo(operation_id, root),
         Command::Backup { output } => backup(output),
+        Command::Restore { from, confirm } => restore(from, confirm),
         Command::QuarantinePurge { days, confirm } => quarantine_purge(days, confirm),
         Command::Serve { port } => serve(port),
         Command::Start { port, tray } => start(port, tray),
@@ -304,6 +312,38 @@ fn quarantine_purge(days: u64, confirm: bool) -> Result<u8, Box<dyn Error>> {
         format_bytes(report.bytes),
         report.batches
     );
+    Ok(0)
+}
+
+fn restore(from: PathBuf, confirm: bool) -> Result<u8, Box<dyn Error>> {
+    if !confirm {
+        eprintln!("Negado: agregá --confirm para restaurar un backup.");
+        return Ok(1);
+    }
+    if !from.is_file() {
+        return Err(format!("No existe el backup {}", from.display()).into());
+    }
+    let settings = Settings::from_env();
+    if settings.db_path.exists() {
+        let conn = journal::open_journal(&settings)?;
+        let safety = settings.data_dir.join("backups").join(format!(
+            "pre-restore-{}.db",
+            chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
+        ));
+        journal::backup(&conn, &safety)?;
+        drop(conn);
+        println!("Backup de seguridad: {}", safety.display());
+    }
+    for suffix in ["", "-wal", "-shm"] {
+        let path = PathBuf::from(format!("{}{suffix}", settings.db_path.display()));
+        if path.exists() {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    std::fs::copy(&from, &settings.db_path)?;
+    let conn = journal::open_journal(&settings)?;
+    drop(conn);
+    println!("Base restaurada desde {}", from.display());
     Ok(0)
 }
 

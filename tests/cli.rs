@@ -299,6 +299,32 @@ fn backup_crea_una_copia_de_la_base() {
 }
 
 #[test]
+fn restore_vuelve_al_estado_del_backup() {
+    let env = Env::new();
+    env.bind("uno.pdf", "uno");
+    assert!(env.run(&["organize", "--apply"]).status.success());
+    assert!(env.run(&["backup"]).status.success());
+    let backup = fs::read_dir(env.data.join("backups"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "db"))
+        .unwrap();
+    env.bind("dos.pdf", "dos");
+    assert!(env.run(&["organize", "--apply"]).status.success());
+
+    let denied = env.run(&["restore", "--from", backup.to_str().unwrap()]);
+    assert!(!denied.status.success());
+
+    let restored = env.run(&["restore", "--from", backup.to_str().unwrap(), "--confirm"]);
+    assert!(restored.status.success(), "{}", combined(&restored));
+    let missing = env.run(&["undo", "2"]);
+    assert!(!missing.status.success());
+    let first = env.run(&["undo", "1"]);
+    assert!(first.status.success(), "{}", combined(&first));
+}
+
+#[test]
 fn quarantine_purge_requiere_confirmacion_y_borra_solo_viejo() {
     let env = Env::new();
     let batch = env.data.join("quarantine").join("batch-1");

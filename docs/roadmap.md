@@ -59,10 +59,10 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 - [x] Arranque conjunto de API y watcher (`filekeeper start`).
 - [x] Icono de bandeja, pausa/reanudación y autoarranque opcional.
 - [x] Script de instalador Inno Setup.
-- [x] Backup de la base SQLite.
 - [x] Ejecutable único (`cargo build --release`).
+- [x] Backup y restore de la base.
 - [ ] Documentación de uso (más allá del README).
-- [ ] Prueba de restauración y desinstalación limpia.
+- [ ] Prueba de desinstalación limpia.
 
 ## Port a Rust (completo)
 
