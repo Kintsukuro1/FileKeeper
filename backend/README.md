@@ -46,16 +46,29 @@ Con `--skip-destination` esa comparación se saltea.
 
 ## API
 
-De solo lectura: la escritura espera el token local.
+Lectura abierta; los `POST` exigen el token de `data/token` en el header
+`X-FileKeeper-Token`.
 
 ```text
-GET /health
-GET /api/settings
-GET /api/operations?limit=50&status=applied
-GET /api/operations/{id}
+GET  /health
+GET  /api/settings
+GET  /api/operations?limit=50&status=applied
+GET  /api/operations/{id}
+
+POST /api/organize/plan    {path?, recursive?, include_archive?}
+POST /api/organize/apply   {path?, recursive?, include_archive?, confirm: true}
+POST /api/operations/{id}/undo
 ```
 
 Al arrancar se abre el journal y se reconcilian las operaciones pendientes.
 Cada pedido abre su propia conexión SQLite. La API solo acepta `Host`
 `127.0.0.1`, `localhost` o `[::1]`: una página remota que apunte a loopback
 recibe 400.
+
+Prueba rápida del token:
+
+```powershell
+$token = Get-Content ..\data\token
+Invoke-RestMethod -Method Post http://127.0.0.1:8765/api/organize/plan `
+  -Headers @{ "X-FileKeeper-Token" = $token } -ContentType "application/json" -Body "{}"
+```

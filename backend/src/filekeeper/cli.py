@@ -4,27 +4,21 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 
 from .config import get_settings
 from .core import journal
-from .core.duplicates import DuplicateScan, find_duplicates
-from .core.inventory import FileEntry, scan
+from .core.duplicates import DuplicateScan
+from .core.inventory import scan
 from .core.rules import classify
-from .core.safe_ops import (
-    MoveRequest,
-    Plan,
-    apply_plan,
-    is_within,
-    plan_moves,
-    undo_operation,
-)
+from .core.safe_ops import Plan, apply_plan, undo_operation
 from .modules.downloads.organize import (
     Decision,
     OrganizeConfig,
+    OrganizePlan,
     Skipped,
-    collect,
-    decide,
+    plan_organize,
 )
 
 
@@ -126,44 +120,29 @@ def _organize(args: argparse.Namespace) -> int:
     config = OrganizeConfig.from_settings(settings, watch_root=args.root)
     origin = (args.path or config.watch_root).expanduser().resolve()
 
-    if is_within(origin, (config.destination_root, config.review_root)):
-        print(f"{origin} ya está dentro de Clasificado o Revisar.")
-        return 1
-
     try:
-        entries, skipped = collect(origin, config, recursive=args.recursive)
+        snapshot: OrganizePlan = plan_organize(
+            origin,
+            config,
+            recursive=args.recursive,
+            archive=() if args.skip_destination else None,
+        )
+    except ValueError as exc:
+        print(exc)
+        return 1
     except (FileNotFoundError, NotADirectoryError, OSError) as exc:
         print(f"No se pudo leer {origin}: {exc}")
         return 1
 
-    archive: list[FileEntry] = []
-    if not args.skip_destination and config.destination_root.is_dir():
-        archive = list(scan(config.destination_root))
-    duplicates = find_duplicates(entries, archive=archive)
-
-    duplicate_candidates = duplicates.duplicate_paths & {
-        entry.path for entry in entries
-    }
-    decisions = [
-        decide(
-            entry,
-            config,
-            duplicate=entry.path in duplicate_candidates,
-            sha256=duplicates.hashes.get(entry.path),
-        )
-        for entry in entries
-    ]
-    plan = plan_moves(
-        [
-            MoveRequest(
-                decision.entry.path, decision.destination, decision.sha256
-            )
-            for decision in decisions
-        ],
-        allowed_roots=config.allowed_roots,
+    plan = snapshot.plan
+    _print_plan(
+        plan,
+        config,
+        snapshot.decisions,
+        snapshot.skipped,
+        origin,
+        snapshot.duplicates,
     )
-
-    _print_plan(plan, config, decisions, skipped, origin, duplicates)
     if plan.problems:
         print("El plan tiene problemas: no se aplica.")
         return 1
@@ -223,8 +202,8 @@ def _undo(args: argparse.Namespace) -> int:
 def _print_plan(
     plan: Plan,
     config: OrganizeConfig,
-    decisions: list[Decision],
-    skipped: list[Skipped],
+    decisions: Sequence[Decision],
+    skipped: Sequence[Skipped],
     origin: Path,
     duplicates: DuplicateScan,
 ) -> None:

@@ -18,14 +18,16 @@ Los temporales de descarga (`.crdownload`, `.part`, ...) se omiten siempre.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from ...config import Settings
+from ...core.duplicates import DuplicateScan, find_duplicates
 from ...core.inventory import FileEntry, is_link_like, scan
 from ...core.rules import classify
-from ...core.safe_ops import is_within
+from ...core.safe_ops import MoveRequest, Plan, is_within, plan_moves
 
 IGNORED_SUFFIXES = frozenset(
     {".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload"}
@@ -74,6 +76,14 @@ class Decision:
 class Skipped:
     path: Path
     reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class OrganizePlan:
+    plan: Plan
+    decisions: tuple[Decision, ...]
+    skipped: tuple[Skipped, ...]
+    duplicates: DuplicateScan
 
 
 def decide(
@@ -137,6 +147,59 @@ def collect(
     if recursive:
         return _collect_recursive(path, config)
     return _collect_top_level(path, config)
+
+
+def plan_organize(
+    path: Path,
+    config: OrganizeConfig,
+    *,
+    recursive: bool = False,
+    archive: Sequence[FileEntry] | None = None,
+) -> OrganizePlan:
+    """Planifica sin tocar el disco.
+
+    `archive=None` escanea el destino para comparar duplicados. Un `archive`
+    explícito (aunque sea vacío) evita ese escaneo y permite reusar el índice en
+    memoria del watcher.
+    """
+    origin = path.expanduser().resolve()
+    if is_within(origin, (config.destination_root, config.review_root)):
+        raise ValueError(f"{origin} ya está dentro de Clasificado o Revisar")
+
+    entries, skipped = collect(origin, config, recursive=recursive)
+    if archive is None:
+        archive = (
+            tuple(scan(config.destination_root))
+            if config.destination_root.is_dir()
+            else ()
+        )
+
+    duplicates = find_duplicates(entries, archive=archive)
+    duplicate_candidates = duplicates.duplicate_paths & {
+        entry.path for entry in entries
+    }
+    decisions = tuple(
+        decide(
+            entry,
+            config,
+            duplicate=entry.path in duplicate_candidates,
+            sha256=duplicates.hashes.get(entry.path),
+        )
+        for entry in entries
+    )
+    plan = plan_moves(
+        [
+            MoveRequest(decision.entry.path, decision.destination, decision.sha256)
+            for decision in decisions
+        ],
+        allowed_roots=config.allowed_roots,
+    )
+    return OrganizePlan(
+        plan=plan,
+        decisions=decisions,
+        skipped=tuple(skipped),
+        duplicates=duplicates,
+    )
 
 
 def _collect_top_level(

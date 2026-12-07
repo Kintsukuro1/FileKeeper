@@ -107,11 +107,11 @@ scans(id, root, mode, status, started_at, finished_at, files, bytes, error)
 
 ## 6. API
 
-Todas las rutas son locales. La API se bindea a `127.0.0.1`. El token local es
-la Fase 3 del roadmap: hasta que exista, la API no expone escritura, solo
-lectura del journal y la configuración.
+Todas las rutas son locales. La API se bindea a `127.0.0.1` y valida `Host`.
+La lectura del journal es abierta; todo `POST` exige el token local que se
+genera al arrancar en `data/token` (header `X-FileKeeper-Token`).
 
-Implementado:
+Lectura:
 
 ```text
 GET  /health
@@ -120,14 +120,21 @@ GET  /api/operations?limit=50&status=applied
 GET  /api/operations/{id}          # operación + items
 ```
 
-Pendiente (escritura, primero el token):
+Escritura (token):
+
+```text
+POST /api/organize/plan          {path?, recursive?, include_archive?}
+POST /api/organize/apply         {path?, recursive?, include_archive?, confirm: true}
+POST /api/operations/{id}/undo
+```
+
+Pendiente:
 
 ```text
 POST /api/scans                  {root, mode}
 GET  /api/scans/{id}
-POST /api/organize/plan          {items}
-POST /api/organize/apply         {items, confirm: true}
-POST /api/operations/{id}/undo
+GET  /api/review
+GET  /api/rules
 ```
 
 El arranque abre el journal, aplica el esquema y reconcilia las operaciones
@@ -161,8 +168,8 @@ entre hilos.
 - No abre puertos fuera de loopback.
 - La API valida `Host` (`127.0.0.1`, `localhost`, `[::1]`): una página remota que
   apunte su DNS a 127.0.0.1 recibe 400 y no puede leer rutas locales.
-- El token local (pendiente) evita que cualquier página web abierta escriba en
-  la API.
+- El token local en `data/token` (header `X-FileKeeper-Token`) protege toda
+  escritura y la planificación: sin token, un `POST` recibe 401.
 - No sube contenido. El hash SHA-256 se puede consultar, el archivo no.
 - Los logs no incluyen contenido de archivos, solo rutas y metadata.
 

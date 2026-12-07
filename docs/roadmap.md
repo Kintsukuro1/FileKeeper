@@ -42,7 +42,7 @@
 - [ ] Pantalla Bandeja: reglas, cola de revisión, historial.
 - [ ] Pantalla Limpieza: escaneo, categorías, dry-run, confirmación.
 - [ ] Pantalla Historial: operaciones y undo.
-- [ ] Token local para la API.
+- [x] Token local para la API (escritura autenticada; la UI lo recibe en la página).
 - [ ] Accesibilidad y teclado.
 
 ## Fase 4 — Empaquetado

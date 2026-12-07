@@ -18,7 +18,7 @@ crearía dos formas distintas de decidir qué se mueve o se borra.
 
 Esqueleto inicial. Hoy solo hay:
 
-- API local con `/health`, configuración y journal de lectura.
+- API local con lectura del journal y escritura autenticada por token.
 - Escáner de archivos de solo lectura.
 - Clasificación por extensión con marcas de riesgo.
 - Esquema SQLite para el journal de operaciones y escaneos.
@@ -53,7 +53,9 @@ uv run uvicorn filekeeper.main:app --reload --port 8765
 ```
 
 La API queda en `http://127.0.0.1:8765`: `/health`, `/api/settings`,
-`/api/operations` y `/api/operations/{id}`. `scan` es de solo lectura.
+`/api/operations` y `/api/operations/{id}`. Los `POST` (`/api/organize/plan`,
+`/api/organize/apply`, `/api/operations/{id}/undo`) piden el token de
+`data/token` en el header `X-FileKeeper-Token`. `scan` es de solo lectura.
 `organize` sin `--apply` es un dry-run: muestra el plan y no mueve nada.
 
 ## Estructura
@@ -76,8 +78,8 @@ scripts/    helpers de desarrollo
 4. La limpieza es dry-run por defecto; borrar requiere confirmación explícita.
 5. Toda operación aplicada queda en el journal; las que mueven archivos tienen
    vuelta atrás.
-6. La API solo responde a `127.0.0.1`, `localhost` o `[::1]`; la escritura
-   exigirá un token local.
+6. La API solo responde a `127.0.0.1`, `localhost` o `[::1]`; la escritura exige
+   el token de `data/token`.
 7. No se sube contenido a la nube. Como mucho, se consulta un hash.
 8. No se ejecuta ni se abre ningún archivo descargado.
 

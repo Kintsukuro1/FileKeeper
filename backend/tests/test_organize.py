@@ -11,6 +11,7 @@ from filekeeper.modules.downloads.organize import (
     OrganizeConfig,
     collect,
     decide,
+    plan_organize,
 )
 
 
@@ -172,6 +173,32 @@ def test_collect_no_toca_clasificado_ni_revisar(
     entries, _ = collect(downloads, config, recursive=True)
 
     assert [entry.path.name for entry in entries] == ["nuevo.txt"]
+
+
+def test_plan_organize_no_imprime_y_no_toca_el_disco(
+    downloads: Path, config: OrganizeConfig, capsys
+) -> None:
+    pdf = downloads / "factura.pdf"
+    pdf.write_text("x", encoding="utf-8")
+
+    snapshot = plan_organize(downloads, config)
+
+    assert len(snapshot.plan.items) == 1
+    assert snapshot.decisions[0].destination.name == "factura.pdf"
+    assert snapshot.skipped == ()
+    assert capsys.readouterr().out == ""
+    assert not (downloads / "Clasificado").exists()
+
+
+def test_plan_organize_rechaza_una_ruta_ya_clasificada(
+    downloads: Path, config: OrganizeConfig
+) -> None:
+    managed = downloads / "Clasificado" / "x.txt"
+    managed.parent.mkdir(parents=True)
+    managed.write_text("x", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="ya está dentro"):
+        plan_organize(managed, config)
 
 
 def test_cli_organize_dry_run_no_mueve(
