@@ -14,8 +14,9 @@ use rusqlite::Connection;
 
 use crate::core::archive;
 use crate::core::hashing::sha256_file;
-use crate::core::inventory::is_link_like;
+use crate::core::inventory::{is_link_like, scan};
 use crate::core::journal::{self, NewItem, OperationItem};
+use crate::core::rules::{self, Rules};
 
 pub const MAX_COLLISION_SUFFIX: u32 = 10_000;
 
@@ -64,6 +65,12 @@ pub struct Plan {
     pub items: Vec<PlanItem>,
     pub problems: Vec<PlanProblem>,
     pub allowed_roots: Vec<PathBuf>,
+    /// Reglas para clasificar el contenido extraído. `None` significa que el
+    /// plan no viene del organizador y no debe extraer archivos.
+    pub rules: Option<Rules>,
+    /// Raíz de revisión para mover archivos rechazados. `None` deja el archivo
+    /// en su origen y marca el item como fallido.
+    pub review_root: Option<PathBuf>,
 }
 
 impl Plan {
@@ -235,6 +242,8 @@ pub fn plan_moves(
         items,
         problems,
         allowed_roots: roots,
+        rules: None,
+        review_root: None,
     })
 }
 
@@ -315,11 +324,24 @@ pub fn apply_plan_with_progress(
             let output = unpack_destination(&plan_item.destination);
             match archive::extract_archive(&plan_item.source, &output) {
                 Ok(_) => {
-                    match journal::add_unpack_output(conn, operation_id, &plan_item.source, &output)
-                    {
+                    let registered = match plan.rules.as_ref() {
+                        Some(rules) => register_extraction(
+                            conn,
+                            operation_id,
+                            &plan_item.source,
+                            &output,
+                            rules,
+                        ),
+                        None => Err(SafeOpsError::Rule(
+                            "el plan no tiene reglas para clasificar la extracción".into(),
+                        )),
+                    };
+                    match registered {
                         Ok(()) => unpack_output = Some(output),
                         Err(error) => {
                             let _ = fs::remove_dir_all(&output);
+                            let _ = journal::delete_unpack_output(conn, operation_id, &output);
+                            let _ = journal::delete_unpack_files(conn, operation_id, &output);
                             let message = format!("no se pudo registrar la extracción: {error}");
                             journal::mark_item(
                                 conn,
@@ -340,15 +362,70 @@ pub fn apply_plan_with_progress(
                 }
                 Err(error) => {
                     let message = format!("Archivo rechazado: {error}");
-                    journal::mark_item(
-                        conn,
-                        record.id,
-                        journal::ITEM_FAILED,
-                        None,
-                        None,
-                        None,
-                        Some(&message),
-                    )?;
+                    let review_destination = plan.review_root.as_ref().map(|root| {
+                        let folder = if matches!(&error, archive::ArchiveError::UnsafeEntry(_)) {
+                            "Sospechosos"
+                        } else {
+                            "Errores"
+                        };
+                        let name = plan_item
+                            .source
+                            .file_name()
+                            .map(|name| name.to_os_string())
+                            .unwrap_or_else(|| "archivo".into());
+                        root.join(folder).join(name)
+                    });
+                    let Some(review_destination) = review_destination else {
+                        journal::mark_item(
+                            conn,
+                            record.id,
+                            journal::ITEM_FAILED,
+                            None,
+                            None,
+                            None,
+                            Some(&message),
+                        )?;
+                        errors.push((plan_item.source.clone(), message));
+                        if let Some(progress) = progress {
+                            progress((index + 1) as u64, total);
+                        }
+                        continue;
+                    };
+                    let mut review_item = plan_item.clone();
+                    review_item.destination = review_destination;
+                    review_item.sha256 = None;
+                    match apply_item(conn, &review_item, record, &plan.allowed_roots) {
+                        Ok(()) => {
+                            journal::mark_item(
+                                conn,
+                                record.id,
+                                journal::ITEM_APPLIED,
+                                None,
+                                None,
+                                None,
+                                Some(&message),
+                            )?;
+                            applied += 1;
+                        }
+                        Err(review_error) => {
+                            let message =
+                                format!("{message}; no se pudo mover a revisión: {review_error}");
+                            journal::mark_item(
+                                conn,
+                                record.id,
+                                journal::ITEM_FAILED,
+                                None,
+                                None,
+                                None,
+                                Some(&message),
+                            )?;
+                            errors.push((plan_item.source.clone(), message));
+                            if let Some(progress) = progress {
+                                progress((index + 1) as u64, total);
+                            }
+                            continue;
+                        }
+                    }
                     errors.push((plan_item.source.clone(), message));
                     if let Some(progress) = progress {
                         progress((index + 1) as u64, total);
@@ -387,6 +464,7 @@ pub fn apply_plan_with_progress(
                 if let Some(output) = unpack_output.take() {
                     let _ = fs::remove_dir_all(&output);
                     let _ = journal::delete_unpack_output(conn, operation_id, &output);
+                    let _ = journal::delete_unpack_files(conn, operation_id, &output);
                 }
                 let message = error.to_string();
                 journal::mark_item(
@@ -432,6 +510,56 @@ pub fn apply_plan_with_progress(
         cancelled,
         errors,
     })
+}
+
+fn register_extraction(
+    conn: &mut Connection,
+    operation_id: i64,
+    archive: &Path,
+    output: &Path,
+    rules: &Rules,
+) -> Result<(), SafeOpsError> {
+    journal::add_unpack_output(conn, operation_id, archive, output)?;
+    let entries = scan(output, &[])
+        .map_err(|error| SafeOpsError::Rule(format!("no se pudo leer la extracción: {error}")))?;
+    let files = entries
+        .into_iter()
+        .map(|entry| {
+            let relative = entry
+                .path
+                .strip_prefix(output)
+                .unwrap_or(&entry.path)
+                .to_path_buf();
+            let (category, reason, flags) = match &entry.error {
+                Some(error) => (
+                    "error".to_string(),
+                    format!("no se pudo leer: {error}"),
+                    Vec::new(),
+                ),
+                None => {
+                    let classification = rules::classify(&entry.path, rules);
+                    (
+                        classification.category,
+                        classification.reason,
+                        classification
+                            .flags
+                            .iter()
+                            .map(|flag| flag.as_str().to_string())
+                            .collect(),
+                    )
+                }
+            };
+            journal::NewUnpackFile {
+                relative_path: relative,
+                category,
+                size: entry.size,
+                reason,
+                flags,
+            }
+        })
+        .collect::<Vec<_>>();
+    journal::add_unpack_files(conn, operation_id, output, &files)?;
+    Ok(())
 }
 
 pub fn undo_operation(

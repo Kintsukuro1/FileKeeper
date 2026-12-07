@@ -391,6 +391,27 @@ fn unpack_extrae_rar_en_directorio_nuevo() {
 }
 
 #[test]
+fn organize_apply_extrae_7z_si_esta_habilitado() {
+    let env = Env::new();
+    let archive = env.downloads.join("paquete.7z");
+    common::create_7z(&archive, &[("docs/hola.txt", b"hola organize")]);
+
+    let result = env.run(&["organize", env.downloads.to_str().unwrap(), "--apply"]);
+
+    assert!(result.status.success(), "{}", combined(&result));
+    assert!(!archive.exists());
+    let extracted = env
+        .downloads
+        .join("Clasificado")
+        .join("comprimidos")
+        .join(current_year().to_string())
+        .join("paquete")
+        .join("docs")
+        .join("hola.txt");
+    assert_eq!(fs::read(extracted).unwrap(), b"hola organize");
+}
+
+#[test]
 fn watch_once_extrae_zip_si_esta_habilitado() {
     use std::io::Write;
     use zip::ZipWriter;

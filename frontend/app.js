@@ -44,6 +44,8 @@ const operationsBody = document.getElementById("operations-body");
 const detail = document.getElementById("operation-detail");
 const detailTitle = document.getElementById("detail-title");
 const detailBody = document.getElementById("detail-body");
+const detailUnpack = document.getElementById("detail-unpack");
+const detailUnpackList = document.getElementById("detail-unpack-list");
 const undoButton = document.getElementById("undo-button");
 const settingsForm = document.getElementById("settings-form");
 const settingsSave = document.getElementById("settings-save");
@@ -727,6 +729,18 @@ async function showOperation(operationId) {
     row.append(hash);
     detailBody.append(row);
   }
+
+  detailUnpackList.replaceChildren();
+  for (const output of operation.unpack ?? []) {
+    const categories = Object.entries(output.categories ?? {})
+      .map(([category, count]) => `${count} ${category}`)
+      .join(", ");
+    const summary = `${basename(output.archive_source)}: ${
+      output.files === 1 ? "1 archivo" : `${output.files} archivos`
+    }${categories ? ` (${categories})` : ""}.`;
+    detailUnpackList.append(el("li", summary));
+  }
+  detailUnpack.hidden = detailUnpackList.childElementCount === 0;
 
   const undoable = operation.items.some(
     (item) => item.status === "applied" || item.status === "delete_pending",

@@ -66,7 +66,7 @@ checks de UI headless.
 | M1.5 Datos/ops | Completo | Versión de esquema, backup, restore y log |
 | M1.6 CI/UI | Completo | Harness versionado y workflow |
 | M2.1 Jobs | Completo | Plan, apply y escaneos cancelables con progreso |
-| M2.2 MIME/archivos | Parcial | MIME + extracción segura ZIP/7z/RAR con undo; clasificar el contenido extraído queda pendiente |
+| M2.2 MIME/archivos | Completo | MIME + extracción segura ZIP/7z/RAR; contenido extraído clasificado y registrado con undo |
 | M2.3 Watcher | Completo | Heartbeat, pausa/reanudación |
 | M3 Limpieza dry-run | Completo | Categorías, top, duplicados, reporte y UI |
 | M4 Cuarentena | Completo | Undo, última copia y purga CLI |
@@ -224,10 +224,14 @@ solo documentados.
 - `unpack_archives=false` por defecto; extracción manual con `filekeeper unpack`.
 - Rechazar rutas absolutas, `..`, links internos, cifrado, multi-volumen y
   zip-slip.
-- Extraer a temporal dentro del destino y registrar la salida en el journal.
-  Clasificar el contenido extraído queda pendiente.
+- Extraer a temporal dentro del destino, registrar la salida en el journal y
+  clasificar cada archivo extraído con las reglas activas. Los archivos quedan
+  dentro de la carpeta extraída; el detalle se ve en la operación.
+- Un rechazo por entrada insegura (zip-slip, links, cifrado) se mueve a
+  `Revisar/Sospechosos`; un archivo corrupto o ilegible, a `Revisar/Errores`.
 - Tests: ZIP/7z/RAR válidos, zip-slip en los tres formatos, symlink/reparse
-  point, nombre reservado de Windows, límites y undo que borra la salida.
+  point, nombre reservado de Windows, límites, undo que borra la salida y
+  contenido clasificado/persistido en el detalle de la operación.
 
 #### M2.3 Watcher observable (2–3 días)
 

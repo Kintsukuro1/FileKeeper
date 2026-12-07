@@ -13,7 +13,7 @@ use filekeeper::core::archive;
 use filekeeper::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, scan};
 use filekeeper::core::journal;
 use filekeeper::core::rules::{Rules, classify, load_rules};
-use filekeeper::core::safe_ops::{apply_plan, undo_operation};
+use filekeeper::core::safe_ops::{apply_plan_with_progress, undo_operation};
 use filekeeper::modules::cleanup::quarantine;
 use filekeeper::modules::downloads::organize::{
     OrganizeConfig, OrganizePlan, keeper_map, plan_organize,
@@ -247,7 +247,15 @@ fn organize(
 
     let mut conn = journal::open_journal(&settings)?;
     let note = format!("organize {}", config.watch_root.display());
-    let result = apply_plan(&mut conn, &snapshot.plan, "organize", Some(&note))?;
+    let result = apply_plan_with_progress(
+        &mut conn,
+        &snapshot.plan,
+        "organize",
+        Some(&note),
+        None,
+        None,
+        config.unpack_archives,
+    )?;
 
     println!(
         "Operación {}: {} movidos, {} fallidos",

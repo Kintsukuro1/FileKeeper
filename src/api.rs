@@ -1,6 +1,6 @@
 //! API local. Lectura abierta con Host validado; escritura con token local.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1051,6 +1051,7 @@ async fn get_operation(
     let items = journal::list_items(&conn, operation_id, None)?;
     let mut payload = operation_json(&operation);
     payload["items"] = json!(items.iter().map(item_json).collect::<Vec<_>>());
+    payload["unpack"] = unpack_json(&conn, operation_id)?;
     Ok(Json(payload))
 }
 
@@ -1252,7 +1253,7 @@ fn apply_organize(
                     sha256: item.sha256.clone(),
                 });
             }
-            let plan = plan_moves(&requests, &config.allowed_roots(), false)?;
+            let mut plan = plan_moves(&requests, &config.allowed_roots(), false)?;
             if !plan.problems.is_empty() {
                 return Err(ApiError::with_problems(
                     "el plan tiene problemas",
@@ -1262,6 +1263,8 @@ fn apply_organize(
             if plan.items.is_empty() {
                 return Err(ApiError::bad_request("no hay archivos para organizar"));
             }
+            plan.rules = Some(config.rules.clone());
+            plan.review_root = Some(config.review_root.clone());
             plan
         }
         None => {
@@ -1286,6 +1289,8 @@ fn apply_organize(
                 items: snapshot.plan.items.clone(),
                 problems: Vec::new(),
                 allowed_roots: snapshot.plan.allowed_roots.clone(),
+                rules: snapshot.plan.rules.clone(),
+                review_root: snapshot.plan.review_root.clone(),
             }
         }
     };
@@ -1449,6 +1454,39 @@ fn apply_json(result: &ApplyResult) -> Value {
             "message": message,
         })).collect::<Vec<_>>(),
     })
+}
+
+fn unpack_json(conn: &rusqlite::Connection, operation_id: i64) -> Result<Value, JournalError> {
+    let outputs = journal::list_unpack_outputs(conn, operation_id)?;
+    let files = journal::list_unpack_files(conn, operation_id)?;
+    let mut payload = Vec::with_capacity(outputs.len());
+    for output in outputs {
+        let entries: Vec<&journal::UnpackFile> = files
+            .iter()
+            .filter(|file| file.output_dir == output.output_dir)
+            .collect();
+        let mut categories: BTreeMap<String, usize> = BTreeMap::new();
+        let mut bytes = 0_u64;
+        for file in &entries {
+            *categories.entry(file.category.clone()).or_insert(0) += 1;
+            bytes = bytes.saturating_add(file.size);
+        }
+        payload.push(json!({
+            "archive_source": output.archive_source.to_string_lossy(),
+            "output_dir": output.output_dir.to_string_lossy(),
+            "files": entries.len(),
+            "bytes": bytes,
+            "categories": categories,
+            "entries": entries.iter().map(|file| json!({
+                "path": file.relative_path.to_string_lossy(),
+                "category": &file.category,
+                "size": file.size,
+                "reason": &file.reason,
+                "flags": &file.flags,
+            })).collect::<Vec<_>>(),
+        }));
+    }
+    Ok(Value::Array(payload))
 }
 
 fn operation_json(operation: &journal::Operation) -> Value {

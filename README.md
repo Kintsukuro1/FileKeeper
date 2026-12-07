@@ -42,12 +42,14 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - MIME por contenido como fallback cuando la extensión no alcanza.
 - Extracción segura de ZIP, 7z y RAR, manual y automática con `unpack_archives`;
   el undo restaura el archivo y borra la carpeta extraída. Desactivada por defecto.
-  Rechaza cifrados, multi-volumen, enlaces y códecs no soportados.
+  Rechaza cifrados, multi-volumen, enlaces y códecs no soportados. El contenido
+  extraído se clasifica con las reglas activas y queda registrado en el detalle
+  de la operación.
 - Watcher con heartbeat y pausa/reanudación compartida.
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-180 tests Rust, 65 checks de UI headless (incluye 390px, modo claro y nombres
+184 tests Rust, 67 checks de UI headless (incluye 390px, modo claro y nombres
 accesibles), `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
@@ -104,9 +106,12 @@ Extracción segura de ZIP, 7z o RAR (requiere `unpack_archives=true` en
 La extracción rechaza rutas absolutas, `..`, symlinks/hardlinks, cifrado,
 multi-volumen, destinos existentes y archivos que superen los límites de
 seguridad. 7z soporta LZMA, LZMA2 y COPY; un códec no soportado rechaza el
-archivo sin moverlo. La extracción automática crea una carpeta junto al archivo;
-el undo borra esa carpeta generada, así que no guardes cambios manuales allí
-antes de deshacer.
+archivo sin moverlo. Un archivo rechazado por una entrada insegura se mueve a
+`Revisar/Sospechosos`; uno corrupto o ilegible, a `Revisar/Errores`. La
+extracción automática crea una carpeta junto al archivo; sus archivos se
+clasifican y registran en el journal, pero permanecen dentro de esa carpeta. El
+undo borra la carpeta generada, así que no guardes cambios manuales allí antes
+de deshacer.
 
 Licencias de terceros: ver [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 

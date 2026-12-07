@@ -36,7 +36,10 @@ servida por la misma API.
 3. Clasifica por extensión/MIME y calcula marcas de riesgo.
 4. Si es un ZIP/7z/RAR y la opción está activa, lo extrae a una carpeta staging
    junto al destino; rechaza rutas con `..`, absolutas, links, cifrado y
-   multi-volumen. El undo restaura el archivo y borra la salida extraída.
+   multi-volumen. Luego clasifica cada archivo extraído con las reglas activas
+   y registra el detalle en el journal. El undo restaura el archivo y borra la
+   salida extraída. Si el rechazo es por una entrada insegura, el archivo va a
+   `Revisar/Sospechosos`; si está corrupto, a `Revisar/Errores`.
 5. Detecta duplicados por tamaño y luego por SHA-256. No borra: mueve a
    `Revisar/Duplicados`.
 6. Si hay marcas de riesgo, mueve a `Revisar/Sospechosos`; nunca ejecuta.
@@ -107,8 +110,9 @@ scans(id, root, mode, status, started_at, finished_at, files, bytes, error)
   contra el hash registrado si existe y, si no, por contenido. Si no existe
   ninguno de los dos y tampoco la carpeta del origen, el item queda `planned`
   para reintentar en el próximo arranque (volumen desconectado).
-- Los escaneos guardan solo el resumen. El detalle de archivos vive en memoria o
-  en un archivo de reporte, para no inflar la base.
+- Los escaneos guardan solo el resumen. Para extracciones, `unpack_files` guarda
+  ruta relativa, categoría, tamaño, motivo y flags de cada archivo extraído; el
+  detalle se muestra en el historial y no se pierde al deshacer.
 
 ## 6. API
 
@@ -126,7 +130,7 @@ GET  /static/style.css
 GET  /health
 GET  /api/settings
 GET  /api/operations?limit=50&status=applied
-GET  /api/operations/{id}          # operación + items
+GET  /api/operations/{id}          # operación + items + contenido extraído
 GET  /api/review                   # cola de Revisar
 ```
 

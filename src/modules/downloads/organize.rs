@@ -275,7 +275,11 @@ pub fn plan_organize(
     let plan = plan_moves(&requests, &config.allowed_roots(), false)?;
 
     Ok(OrganizePlan {
-        plan,
+        plan: Plan {
+            rules: Some(config.rules.clone()),
+            review_root: Some(config.review_root.clone()),
+            ..plan
+        },
         decisions,
         skipped,
         duplicates,

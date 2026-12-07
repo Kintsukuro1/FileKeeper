@@ -218,6 +218,8 @@ pub fn run(
                     items,
                     problems: Vec::new(),
                     allowed_roots: snapshot.plan.allowed_roots.clone(),
+                    rules: snapshot.plan.rules.clone(),
+                    review_root: snapshot.plan.review_root.clone(),
                 };
                 let result = apply_plan_with_progress(
                     &mut conn,

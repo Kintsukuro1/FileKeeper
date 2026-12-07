@@ -87,3 +87,12 @@ Verificar además que se rechazan sin mover el archivo:
 - [ ] RAR multi-volumen (`part1.rar`, `part2.rar`).
 - [ ] Cualquier archivo con una entrada `..\fuera.txt`.
 - [ ] ZIP/7z/RAR que declare más de 512 MB por entrada.
+
+Los rechazos por entrada insegura deben aparecer en `Revisar/Sospechosos`; los
+archivos corruptos o ilegibles, en `Revisar/Errores`.
+
+En el Historial, abrir la operación y comprobar:
+
+- [ ] "Contenido extraído" muestra la cantidad de archivos y las categorías.
+- [ ] Después del undo, la carpeta extraída desaparece y el detalle histórico
+      sigue mostrando la clasificación registrada.

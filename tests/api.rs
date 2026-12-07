@@ -274,7 +274,7 @@ async fn apply_y_undo() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["applied"], 1);
+    assert_eq!(body["applied"], 1, "{body}");
     let operation_id = body["operation_id"].as_i64().unwrap();
 
     let (_, detail) = send(
@@ -389,7 +389,7 @@ async fn apply_usa_el_plan_mostrado_y_no_toca_archivos_nuevos() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["applied"], 1);
+    assert_eq!(body["applied"], 1, "{body}");
     assert!(destination.exists());
     assert!(!first.exists());
     assert!(extra.exists());
@@ -511,7 +511,7 @@ async fn apply_unpack_archives_extrae_y_undo_limpia_la_salida() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["applied"], 1);
+    assert_eq!(body["applied"], 1, "{body}");
     assert!(destination.exists());
     assert_eq!(fs::read(extracted.join("docs/hola.txt")).unwrap(), b"hola");
     let operation_id = body["operation_id"].as_i64().unwrap();
@@ -541,7 +541,14 @@ async fn apply_unpack_7z_extrae_y_undo_limpia_la_salida() {
     let app = build_app(settings.clone()).unwrap();
     let token = token(&settings);
     let archive = settings.downloads_root.join("paquete.7z");
-    create_7z(&archive, &[("docs/hola.txt", b"hola 7z")]);
+    create_7z(
+        &archive,
+        &[
+            ("docs/hola.txt", b"hola 7z"),
+            ("foto.jpg", b"jpeg"),
+            ("programa.exe", b"exe"),
+        ],
+    );
     let size = fs::metadata(&archive).unwrap().len();
     let destination = settings
         .downloads_root
@@ -581,13 +588,35 @@ async fn apply_unpack_7z_extrae_y_undo_limpia_la_salida() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["applied"], 1);
+    assert_eq!(body["applied"], 1, "{body}");
     assert!(destination.exists());
     assert_eq!(
         fs::read(extracted.join("docs/hola.txt")).unwrap(),
         b"hola 7z"
     );
     let operation_id = body["operation_id"].as_i64().unwrap();
+
+    let (status, detail) = send(
+        &app,
+        "GET",
+        &format!("/api/operations/{operation_id}"),
+        Some(&token),
+        None,
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["unpack"][0]["files"], 3);
+    assert_eq!(detail["unpack"][0]["categories"]["documentos"], 1);
+    assert_eq!(detail["unpack"][0]["categories"]["imagenes"], 1);
+    assert_eq!(detail["unpack"][0]["categories"]["ejecutables"], 1);
+    let entries = detail["unpack"][0]["entries"].as_array().unwrap();
+    let executable = entries
+        .iter()
+        .find(|entry| entry["path"].as_str().unwrap().ends_with("programa.exe"))
+        .unwrap();
+    assert_eq!(executable["category"], "ejecutables");
+    assert_eq!(executable["flags"][0], "ejecutable");
 
     let (status, undo) = send(
         &app,
@@ -604,6 +633,19 @@ async fn apply_unpack_7z_extrae_y_undo_limpia_la_salida() {
     assert!(archive.exists());
     assert!(!destination.exists());
     assert!(!extracted.exists());
+
+    let (status, detail) = send(
+        &app,
+        "GET",
+        &format!("/api/operations/{operation_id}"),
+        Some(&token),
+        None,
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["unpack"][0]["files"], 3);
+    assert_eq!(detail["unpack"][0]["categories"]["documentos"], 1);
 }
 
 #[tokio::test]
@@ -642,13 +684,26 @@ async fn apply_unpack_rar_extrae_y_undo_limpia_la_salida() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["applied"], 1);
+    assert_eq!(body["applied"], 1, "{body}");
     assert!(destination.exists());
     assert_eq!(
         fs::read(extracted.join("docs/hola.txt")).unwrap(),
         b"hola rar"
     );
     let operation_id = body["operation_id"].as_i64().unwrap();
+
+    let (status, detail) = send(
+        &app,
+        "GET",
+        &format!("/api/operations/{operation_id}"),
+        Some(&token),
+        None,
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["unpack"][0]["files"], 1);
+    assert_eq!(detail["unpack"][0]["categories"]["documentos"], 1);
 
     let (status, undo) = send(
         &app,
@@ -668,7 +723,7 @@ async fn apply_unpack_rar_extrae_y_undo_limpia_la_salida() {
 }
 
 #[tokio::test]
-async fn apply_unpack_rechaza_zip_slip_sin_mover() {
+async fn apply_unpack_rechaza_zip_slip_y_lo_manda_a_revisar() {
     let dir = tempfile::tempdir().unwrap();
     let mut settings = settings(dir.path());
     settings.unpack_archives = true;
@@ -702,11 +757,90 @@ async fn apply_unpack_rechaza_zip_slip_sin_mover() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["failed"], 1);
-    assert!(archive.exists());
+    assert_eq!(body["applied"], 1);
+    assert_eq!(body["failed"], 0);
+    assert!(!archive.exists());
     assert!(!destination.exists());
     assert!(!destination.with_file_name("fuera.txt").exists());
     assert!(!destination.with_file_name("malo").exists());
+    let review = settings
+        .downloads_root
+        .join("Revisar")
+        .join("Sospechosos")
+        .join("malo.zip");
+    assert!(review.exists());
+    assert!(
+        body["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("entrada insegura")
+    );
+
+    let operation_id = body["operation_id"].as_i64().unwrap();
+    let (status, detail) = send(
+        &app,
+        "GET",
+        &format!("/api/operations/{operation_id}"),
+        Some(&token),
+        None,
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(detail["unpack"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn apply_unpack_corrupto_lo_manda_a_errores() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = settings(dir.path());
+    settings.unpack_archives = true;
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let archive = settings.downloads_root.join("malo.7z");
+    fs::write(&archive, b"no es un 7z").unwrap();
+    let size = fs::metadata(&archive).unwrap().len();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("comprimidos")
+        .join("2026")
+        .join("malo.7z");
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": archive.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "size": size
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["applied"], 1);
+    assert_eq!(body["failed"], 0);
+    assert!(!archive.exists());
+    assert!(!destination.exists());
+    let review = settings
+        .downloads_root
+        .join("Revisar")
+        .join("Errores")
+        .join("malo.7z");
+    assert!(review.exists());
+    assert!(
+        body["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("7z inválido")
+    );
 }
 
 #[tokio::test]
@@ -915,7 +1049,7 @@ async fn cuarentena_mueve_y_undo_restaura() {
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["applied"], 1);
+    assert_eq!(body["applied"], 1, "{body}");
     let operation_id = body["operation_id"].as_i64().unwrap();
     let quarantine = PathBuf::from(body["quarantine"].as_str().unwrap());
     assert!(!file.exists());

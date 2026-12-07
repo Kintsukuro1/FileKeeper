@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::config::Settings;
 use crate::core::hashing::sha256_file;
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS operations (
@@ -61,6 +61,20 @@ CREATE TABLE IF NOT EXISTS unpack_outputs (
 
 CREATE INDEX IF NOT EXISTS idx_unpack_outputs_operation
     ON unpack_outputs(operation_id);
+
+CREATE TABLE IF NOT EXISTS unpack_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation_id INTEGER NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
+    output_dir TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    category TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    flags TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_unpack_files_operation
+    ON unpack_files(operation_id);
 "#;
 
 pub const OP_PLANNED: &str = "planned";
@@ -133,6 +147,26 @@ pub struct UnpackOutput {
     pub operation_id: i64,
     pub archive_source: PathBuf,
     pub output_dir: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct UnpackFile {
+    pub operation_id: i64,
+    pub output_dir: PathBuf,
+    pub relative_path: PathBuf,
+    pub category: String,
+    pub size: u64,
+    pub reason: String,
+    pub flags: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewUnpackFile {
+    pub relative_path: PathBuf,
+    pub category: String,
+    pub size: u64,
+    pub reason: String,
+    pub flags: Vec<String>,
 }
 
 pub fn utc_now() -> String {
@@ -347,6 +381,79 @@ pub fn list_unpack_outputs(
         outputs.push(row?);
     }
     Ok(outputs)
+}
+
+pub fn add_unpack_files(
+    conn: &mut Connection,
+    operation_id: i64,
+    output_dir: &Path,
+    files: &[NewUnpackFile],
+) -> Result<(), JournalError> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO unpack_files
+             (operation_id, output_dir, relative_path, category, size, reason, flags)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for file in files {
+            stmt.execute(params![
+                operation_id,
+                output_dir.to_string_lossy(),
+                file.relative_path.to_string_lossy(),
+                file.category,
+                file.size as i64,
+                file.reason,
+                file.flags.join(","),
+            ])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_unpack_files(
+    conn: &Connection,
+    operation_id: i64,
+    output_dir: &Path,
+) -> Result<(), JournalError> {
+    conn.execute(
+        "DELETE FROM unpack_files WHERE operation_id = ?1 AND output_dir = ?2",
+        params![operation_id, output_dir.to_string_lossy()],
+    )?;
+    Ok(())
+}
+
+pub fn list_unpack_files(
+    conn: &Connection,
+    operation_id: i64,
+) -> Result<Vec<UnpackFile>, JournalError> {
+    let mut stmt = conn.prepare(
+        "SELECT operation_id, output_dir, relative_path, category, size, reason, flags
+         FROM unpack_files WHERE operation_id = ?1 ORDER BY id",
+    )?;
+    let mut rows = stmt.query_map(params![operation_id], |row| {
+        let size: i64 = row.get("size")?;
+        let flags: String = row.get("flags")?;
+        Ok(UnpackFile {
+            operation_id: row.get("operation_id")?,
+            output_dir: PathBuf::from(row.get::<_, String>("output_dir")?),
+            relative_path: PathBuf::from(row.get::<_, String>("relative_path")?),
+            category: row.get("category")?,
+            size: size as u64,
+            reason: row.get("reason")?,
+            flags: if flags.is_empty() {
+                Vec::new()
+            } else {
+                flags.split(',').map(str::to_string).collect()
+            },
+        })
+    })?;
+    let mut files = Vec::new();
+    for row in rows.by_ref() {
+        files.push(row?);
+    }
+    Ok(files)
 }
 
 pub fn mark_item(
@@ -956,6 +1063,75 @@ mod tests {
         let touched = reconcile(&conn).unwrap();
 
         assert!(touched.is_empty());
+    }
+
+    #[test]
+    fn registra_y_lista_el_contenido_extraido() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = test_conn(dir.path());
+        let operation_id = create_operation(&mut conn, "organize", &[], None).unwrap();
+        let output = dir.path().join("extraido");
+        add_unpack_output(
+            &conn,
+            operation_id,
+            &dir.path().join("paquete.zip"),
+            &output,
+        )
+        .unwrap();
+        add_unpack_files(
+            &mut conn,
+            operation_id,
+            &output,
+            &[
+                NewUnpackFile {
+                    relative_path: PathBuf::from("docs/a.txt"),
+                    category: "documentos".into(),
+                    size: 4,
+                    reason: "extensión .txt".into(),
+                    flags: Vec::new(),
+                },
+                NewUnpackFile {
+                    relative_path: PathBuf::from("run.exe"),
+                    category: "ejecutables".into(),
+                    size: 3,
+                    reason: "extensión .exe".into(),
+                    flags: vec!["ejecutable".into()],
+                },
+            ],
+        )
+        .unwrap();
+
+        let files = list_unpack_files(&conn, operation_id).unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].relative_path, PathBuf::from("docs/a.txt"));
+        assert_eq!(files[0].category, "documentos");
+        assert_eq!(files[1].flags, vec!["ejecutable".to_string()]);
+        assert_eq!(files.iter().map(|file| file.size).sum::<u64>(), 7);
+
+        delete_unpack_files(&conn, operation_id, &output).unwrap();
+        assert!(list_unpack_files(&conn, operation_id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn agrega_la_tabla_de_contenido_a_una_base_v2() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = connect(&dir.path().join("v2.db")).unwrap();
+        conn.execute_batch("PRAGMA user_version = 2;").unwrap();
+
+        init_db(&conn).unwrap();
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        let table: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'unpack_files'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(table, 1);
     }
 
     #[test]

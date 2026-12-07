@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 
 const MODE = process.env.UI_MODE;
 const BASE = process.env.UI_BASE;
@@ -561,6 +562,63 @@ async function main() {
     await waitFor("undo de cuarentena", async () =>
       evaluate("document.getElementById('status').textContent.includes('1 deshecho')"), 20000);
     check("undo restaura el archivo en cuarentena", fs.existsSync(selectedPath));
+
+    const zipSource = path.join(nextRoot, "paquete-fuente.txt");
+    const zipPath = path.join(nextRoot, "paquete.zip");
+    fs.writeFileSync(zipSource, "contenido para clasificar");
+    execFileSync("powershell", [
+      "-NoProfile",
+      "-Command",
+      `Compress-Archive -LiteralPath '${zipSource}' -DestinationPath '${zipPath}' -Force`,
+    ]);
+    const settingsResponse = await fetch(`${BASE}/api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "x-filekeeper-token": token },
+      body: JSON.stringify({
+        downloads_root: nextRoot,
+        destination_root: customDestination,
+        review_root: customReview,
+        unpack_archives: true,
+      }),
+    });
+    const settingsBody = await settingsResponse.text();
+    assert(
+      settingsResponse.ok,
+      `no se pudo activar unpack_archives: ${settingsResponse.status} ${settingsBody}`,
+    );
+    const zipDestination = path.join(
+      customDestination,
+      "comprimidos",
+      String(new Date().getFullYear()),
+      "paquete.zip",
+    );
+    const applyResponse = await fetch(`${BASE}/api/organize/apply`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-filekeeper-token": token },
+      body: JSON.stringify({
+        confirm: true,
+        items: [
+          {
+            source: zipPath,
+            destination: zipDestination,
+            size: fs.statSync(zipPath).size,
+          },
+        ],
+      }),
+    });
+    const applied = await applyResponse.json();
+    assert(applied.applied === 1, `apply de ZIP falló: ${JSON.stringify(applied)}`);
+
+    await navigate();
+    await waitFor("historial con extracción", async () => (await state()).historyRows >= 1);
+    await click("#operations-body tr:first-child button");
+    await waitFor("detalle con contenido extraído", async () =>
+      evaluate("!document.getElementById('detail-unpack').hidden"), 10000);
+    const unpackText = await evaluate(
+      "document.getElementById('detail-unpack-list').textContent",
+    );
+    check("detalle muestra la cantidad extraída", unpackText.includes("1 archivo"));
+    check("detalle clasifica el contenido", unpackText.includes("documentos"));
   } else if (MODE === "start") {
     await waitFor("watcher activo", async () => (await state()).watcher.includes("Watcher activo"), 20000);
     await waitFor(
@@ -602,6 +660,8 @@ async function main() {
     }, 30000);
     current = await state();
     check("revisión se refrescó sin recargar", current.reviewCount === 1);
+    await waitFor("historial con la segunda operación", async () => (await state()).historyRows >= 2, 15000);
+    current = await state();
     check("historial sumó la operación del watcher", current.historyRows >= 2);
     check("sin error de UI", current.error === "");
     await screenshot("11-watcher-revision.png");
