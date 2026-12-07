@@ -24,8 +24,8 @@ use crate::core::journal::{self, JournalError};
 use crate::core::logging;
 use crate::core::rules::{RulesError, save_rules};
 use crate::core::safe_ops::{
-    ApplyResult, MoveRequest, Plan, PlanProblem, SafeOpsError, apply_plan, is_within, plan_moves,
-    strip_verbatim, undo_operation,
+    ApplyResult, MoveRequest, Plan, PlanProblem, SafeOpsError, apply_plan,
+    apply_plan_with_progress, is_within, plan_moves, strip_verbatim, undo_operation,
 };
 use crate::jobs::Jobs;
 use crate::modules::cleanup::{CleanupOptions, scan as cleanup_scan};
@@ -375,6 +375,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/api/jobs/{id}", get(get_job))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/organize-plan", post(organize_plan_job))
+        .route("/api/jobs/organize-apply", post(organize_apply_job))
         .route("/api/jobs/cleanup-scan", post(cleanup_scan_job))
         .route("/api/cleanup/quarantine", post(cleanup_quarantine))
         .route("/api/settings", get(api_settings).put(update_settings))
@@ -1158,29 +1159,78 @@ async fn organize_apply(
             "confirmá la operación para aplicarla",
         ));
     }
+    Ok(Json(apply_organize(&state, &body, None, None)?))
+}
 
-    let config = current_config(&state);
+async fn organize_apply_job(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<OrganizeRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    if !body.confirm {
+        return Err(ApiError::bad_request(
+            "confirmá la operación para aplicarla",
+        ));
+    }
+    if let Some(items) = body.items.as_deref() {
+        validate_item_sizes(items)?;
+    }
+    let job_state = state.clone();
+    let total = body
+        .items
+        .as_ref()
+        .map(|items| items.len() as u64)
+        .unwrap_or(0);
+    let job_id = state
+        .jobs
+        .start("organize-apply", Some(total), move |context| {
+            let cancel = context.cancel_flag();
+            context.set_phase("aplicando");
+            let progress = |done: u64, total: u64| {
+                context.set_progress(done, Some(total));
+            };
+            apply_organize(&job_state, &body, Some(&cancel), Some(&progress))
+                .map_err(|error| error.to_string())
+        });
+    Ok(Json(json!({ "job_id": job_id })))
+}
+
+fn validate_item_sizes(items: &[RequestedMove]) -> Result<(), ApiError> {
+    for item in items {
+        if let Some(expected_size) = item.size {
+            if let Ok(metadata) = fs::metadata(&item.source) {
+                if metadata.len() != expected_size {
+                    return Err(ApiError::conflict_with_problems(
+                        "Un archivo cambió desde que se planificó",
+                        json!([{
+                            "source": item.source,
+                            "code": "tamano_cambiado",
+                            "message": "el tamaño cambió; volvé a planificar"
+                        }]),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_organize(
+    state: &AppState,
+    body: &OrganizeRequest,
+    cancel: Option<&AtomicBool>,
+    progress: Option<&dyn Fn(u64, u64)>,
+) -> Result<Value, ApiError> {
+    let config = current_config(state);
     let plan = match body.items.as_deref() {
         Some(items) => {
             if items.is_empty() {
                 return Err(ApiError::bad_request("el plan no tiene archivos"));
             }
+            validate_item_sizes(items)?;
             let mut requests = Vec::with_capacity(items.len());
             for item in items {
-                if let Some(expected_size) = item.size {
-                    if let Ok(metadata) = fs::metadata(&item.source) {
-                        if metadata.len() != expected_size {
-                            return Err(ApiError::conflict_with_problems(
-                                "Un archivo cambió desde que se planificó",
-                                json!([{
-                                    "source": item.source,
-                                    "code": "tamano_cambiado",
-                                    "message": "el tamaño cambió; volvé a planificar"
-                                }]),
-                            ));
-                        }
-                    }
-                }
                 requests.push(MoveRequest {
                     source: PathBuf::from(&item.source),
                     destination: PathBuf::from(&item.destination),
@@ -1200,7 +1250,7 @@ async fn organize_apply(
             plan
         }
         None => {
-            let snapshot = plan_for(&state, &body)?;
+            let snapshot = plan_for(state, body)?;
             if !snapshot.plan.problems.is_empty() {
                 return Err(ApiError::with_problems(
                     "el plan tiene problemas",
@@ -1227,8 +1277,9 @@ async fn organize_apply(
 
     let mut conn = journal::open_journal(&state.settings)?;
     let note = format!("api organize {}", config.watch_root.display());
-    let result = apply_plan(&mut conn, &plan, "organize", Some(&note))?;
-    Ok(Json(apply_json(&result)))
+    let result =
+        apply_plan_with_progress(&mut conn, &plan, "organize", Some(&note), cancel, progress)?;
+    Ok(apply_json(&result))
 }
 
 async fn operation_undo(
@@ -1357,6 +1408,7 @@ fn apply_json(result: &ApplyResult) -> Value {
         "applied": result.applied,
         "failed": result.failed,
         "pending_delete": result.pending_delete,
+        "cancelled": result.cancelled,
         "errors": result.errors.iter().map(|(source, message)| json!({
             "source": source.to_string_lossy(),
             "message": message,

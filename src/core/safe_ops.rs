@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
@@ -88,6 +89,7 @@ pub struct ApplyResult {
     pub applied: usize,
     pub failed: usize,
     pub pending_delete: usize,
+    pub cancelled: bool,
     pub errors: Vec<(PathBuf, String)>,
 }
 
@@ -241,6 +243,17 @@ pub fn apply_plan(
     kind: &str,
     note: Option<&str>,
 ) -> Result<ApplyResult, SafeOpsError> {
+    apply_plan_with_progress(conn, plan, kind, note, None, None)
+}
+
+pub fn apply_plan_with_progress(
+    conn: &mut Connection,
+    plan: &Plan,
+    kind: &str,
+    note: Option<&str>,
+    cancel: Option<&AtomicBool>,
+    progress: Option<&dyn Fn(u64, u64)>,
+) -> Result<ApplyResult, SafeOpsError> {
     if !plan.problems.is_empty() {
         return Err(SafeOpsError::PlanRejected(plan.problems.clone()));
     }
@@ -271,8 +284,30 @@ pub fn apply_plan(
     let mut errors = Vec::new();
     let mut applied = 0;
     let mut pending_delete = 0;
+    let mut cancelled = false;
+    let total = plan.items.len() as u64;
+    if let Some(progress) = progress {
+        progress(0, total);
+    }
 
-    for (plan_item, record) in plan.items.iter().zip(records.iter()) {
+    for (index, (plan_item, record)) in plan.items.iter().zip(records.iter()).enumerate() {
+        if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
+            cancelled = true;
+            for (remaining, remaining_record) in plan.items.iter().zip(records.iter()).skip(index) {
+                let message = "cancelado por el usuario".to_string();
+                journal::mark_item(
+                    conn,
+                    remaining_record.id,
+                    journal::ITEM_FAILED,
+                    None,
+                    None,
+                    None,
+                    Some(&message),
+                )?;
+                errors.push((remaining.source.clone(), message));
+            }
+            break;
+        }
         match apply_item(conn, plan_item, record, &plan.allowed_roots) {
             Ok(()) => applied += 1,
             Err(SafeOpsError::PendingDelete {
@@ -313,6 +348,9 @@ pub fn apply_plan(
                 errors.push((plan_item.source.clone(), message));
             }
         }
+        if let Some(progress) = progress {
+            progress((index + 1) as u64, total);
+        }
     }
 
     let failed = plan.items.len() - applied - pending_delete;
@@ -338,6 +376,7 @@ pub fn apply_plan(
         applied,
         failed,
         pending_delete,
+        cancelled,
         errors,
     })
 }
@@ -994,6 +1033,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
+    use std::sync::atomic::AtomicBool;
 
     fn test_conn(dir: &Path) -> Connection {
         let conn = journal::connect(&dir.join("safe.db")).unwrap();
@@ -1212,6 +1252,32 @@ mod tests {
         let item = &journal::list_items(&conn, result.operation_id, None).unwrap()[0];
         assert_eq!(item.status, journal::ITEM_APPLIED);
         assert_eq!(item.destination.as_ref(), Some(&destination));
+    }
+
+    #[test]
+    fn aplica_cancelado_antes_de_mover_no_toca_los_archivos() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source_root, destination_root) = roots(dir.path());
+        let source = source_root.join("a.txt");
+        fs::write(&source, "hola").unwrap();
+        let destination = destination_root.join("a.txt");
+        let plan = make_plan(
+            &[request(&source, &destination)],
+            &(source_root, destination_root),
+        );
+        let mut conn = test_conn(dir.path());
+        let cancel = AtomicBool::new(true);
+
+        let result =
+            apply_plan_with_progress(&mut conn, &plan, "move", None, Some(&cancel), None).unwrap();
+
+        assert!(result.cancelled);
+        assert_eq!(result.applied, 0);
+        assert_eq!(result.failed, 1);
+        assert!(source.exists());
+        assert!(!destination.exists());
+        let operation = journal::get_operation(&conn, result.operation_id).unwrap();
+        assert_eq!(operation.status, journal::OP_FAILED);
     }
 
     #[test]

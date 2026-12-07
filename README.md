@@ -33,6 +33,7 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Configuración persistida de raíz, destino, revisión, estabilidad y políticas;
   reglas editables desde la UI con validación y backup.
 - Journal con versión de esquema, backup consistente y log local rotativo.
+- Runner de jobs con progreso y cancelación; apply también es un job.
 - Limpieza dry-run: categorías, top de archivos, duplicados por hash, reporte
   JSON/Markdown, progreso y cancelación por jobs; incluye cachés de navegador.
 - Cuarentena reversible para los ítems elegidos, con undo desde el historial,
@@ -42,7 +43,7 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
   Setup con autoarranque opcional.
 
-154 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
+156 tests Rust, 63 checks de UI headless (incluye 390px y modo claro),
 `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza ya tiene escaneo dry-run y reporte. Todavía no hay borrado ni

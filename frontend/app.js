@@ -18,6 +18,7 @@ const planCancel = document.getElementById("plan-cancel");
 const planRecursive = document.getElementById("plan-recursive");
 const foldersNote = document.getElementById("folders-note");
 const confirmApply = document.getElementById("confirm-apply");
+const applyCancel = document.getElementById("apply-cancel");
 const cancelApply = document.getElementById("cancel-apply");
 const confirmation = document.getElementById("confirmation");
 const confirmTitle = document.getElementById("confirm-title");
@@ -256,11 +257,14 @@ function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-async function waitForJob(jobId, label, setMessage = setStatus) {
+async function waitForJob(jobId, label, setMessage = setStatus, allowCancelled = false) {
   for (;;) {
     const job = await api("GET", `/api/jobs/${jobId}`);
     if (job.state === "done") return job.result;
     if (job.state === "cancelled") {
+      if (allowCancelled && job.result) {
+        return { ...job.result, cancelled: true };
+      }
       const error = new Error("cancelado");
       error.cancelled = true;
       throw error;
@@ -994,6 +998,7 @@ cleanupQuarantineConfirm.addEventListener("click", async () => {
 });
 
 let planJobId = null;
+let applyJobId = null;
 
 watcherPause.addEventListener("click", () => {
   busy(watcherPause, async () => {
@@ -1049,13 +1054,22 @@ confirmApply.addEventListener("click", () => {
   }));
   busy(confirmApply, async () => {
     setStatus("Aplicando el plan mostrado… esto puede tardar si hay muchos archivos.");
-    const result = await api(
+    const job = await api(
       "POST",
-      "/api/organize/apply",
+      "/api/jobs/organize-apply",
       { confirm: true, items: planItems },
       true,
     );
-    let message = `Operación ${result.operation_id}: ${
+    applyJobId = job.job_id;
+    applyCancel.hidden = false;
+    let result;
+    try {
+      result = await waitForJob(applyJobId, "Aplicando", setStatus, true);
+    } finally {
+      applyJobId = null;
+      applyCancel.hidden = true;
+    }
+    let message = `${result.cancelled ? "Aplicación cancelada" : `Operación ${result.operation_id}`}: ${
       result.applied === 1 ? "1 movido" : `${result.applied} movidos`
     }, ${result.failed === 1 ? "1 fallido" : `${result.failed} fallidos`}.`;
     if (result.pending_delete > 0) {
@@ -1071,6 +1085,14 @@ confirmApply.addEventListener("click", () => {
     clearPlan();
     await Promise.allSettled([refreshReview(), refreshHistory(), refreshStatus()]);
     planButton.focus();
+  });
+});
+
+applyCancel.addEventListener("click", () => {
+  if (!applyJobId) return;
+  busy(applyCancel, async () => {
+    await api("POST", `/api/jobs/${applyJobId}/cancel`, {}, true);
+    setStatus("Cancelando aplicación…");
   });
 });
 

@@ -776,6 +776,65 @@ async fn watcher_pausa_requiere_token() {
 }
 
 #[tokio::test]
+async fn job_apply_mueve_y_expone_resultado() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let source = settings.downloads_root.join("job.pdf");
+    fs::write(&source, "pdf").unwrap();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("documentos")
+        .join("job.pdf");
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/jobs/organize-apply",
+        Some(&token(&settings)),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": source.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "size": 3
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let job_id = body["job_id"].as_str().unwrap().to_string();
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let (_, job) = send(
+            &app,
+            "GET",
+            &format!("/api/jobs/{job_id}"),
+            None,
+            None,
+            "127.0.0.1",
+        )
+        .await;
+        if job["state"] == "done" {
+            assert_eq!(job["result"]["applied"], 1);
+            assert_eq!(job["result"]["cancelled"], false);
+            break;
+        }
+        assert!(job["state"] != "failed", "{job}");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "el apply no terminó: {job}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!source.exists());
+    assert!(destination.exists());
+}
+
+#[tokio::test]
 async fn job_inexistente_da_404() {
     let dir = tempfile::tempdir().unwrap();
     let settings = settings(dir.path());

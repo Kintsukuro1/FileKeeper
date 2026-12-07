@@ -590,7 +590,9 @@ async function main() {
   await sleep(300);
   const unexpectedConsoleErrors = consoleErrors.filter(
     (text) =>
-      !(text.includes("409 (Conflict)") && text.includes("/api/organize/apply")) &&
+      !(text.includes("409 (Conflict)") &&
+        (text.includes("/api/organize/apply") ||
+          text.includes("/api/jobs/organize-apply"))) &&
       !(text.includes("400 (Bad Request)") && text.includes("/api/rules")),
   );
   assert(pageErrors.length === 0, `excepciones de página: ${pageErrors.join(" | ")}`);

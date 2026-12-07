@@ -90,6 +90,10 @@ impl JobContext {
         self.cancel.load(Ordering::Relaxed)
     }
 
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+
     pub fn check_cancelled(&self) -> Result<(), String> {
         if self.is_cancelled() {
             Err("cancelado".into())
@@ -160,7 +164,10 @@ impl Jobs {
                 view.state = JobState::Cancelled;
                 view.phase = "cancelado".into();
                 view.error = None;
-                view.result = None;
+                view.result = match outcome {
+                    Ok(Ok(result)) => Some(result),
+                    _ => None,
+                };
                 return;
             }
             match outcome {

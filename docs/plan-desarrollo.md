@@ -65,13 +65,12 @@ checks de UI headless.
 | M1.4 Escritorio | Completo con límite | Tray y proceso probados; instalador Inno sin compilar en esta máquina |
 | M1.5 Datos/ops | Completo | Versión de esquema, backup, restore y log |
 | M1.6 CI/UI | Completo | Harness versionado y workflow |
-| M2.1 Jobs | Parcial | Plan y escaneos cancelables; apply sigue síncrono |
+| M2.1 Jobs | Completo | Plan, apply y escaneos cancelables con progreso |
 | M2.2 MIME/archivos | Parcial | MIME por contenido; extracción ZIP pendiente |
 | M2.3 Watcher | Completo | Heartbeat, pausa/reanudación |
 | M3 Limpieza dry-run | Completo | Categorías, top, duplicados, reporte y UI |
 | M4 Cuarentena | Completo | Undo, última copia y purga CLI |
 | M5 Integraciones | Parcial | Cachés de navegador, responsive y modo claro; Docker y lector de pantalla pendientes |
-
 
 ## 3. Principios de ejecución
 
