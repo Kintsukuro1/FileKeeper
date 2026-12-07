@@ -51,20 +51,28 @@ pub fn inspect_with(program: &Path) -> DockerReport {
         Ok(output) => output,
         Err(error) => return DockerReport::unavailable(error),
     };
-    let items = parse_df(&output);
-    let has_volumes = items
-        .iter()
-        .any(|item| item.kind.eq_ignore_ascii_case("volumes"));
+    report_from_output(&output)
+}
+
+fn report_from_output(output: &str) -> DockerReport {
+    let items = parse_df(output);
+    let warning = has_volumes(&items).then(|| {
+        "Los volúmenes Docker son solo lectura en este reporte; no se ofrecen para borrar."
+            .to_string()
+    });
     DockerReport {
         requested: true,
         available: true,
         error: None,
         items,
-        warning: has_volumes.then(|| {
-            "Los volúmenes Docker son solo lectura en este reporte; no se ofrecen para borrar."
-                .to_string()
-        }),
+        warning,
     }
+}
+
+fn has_volumes(items: &[DockerItem]) -> bool {
+    items
+        .iter()
+        .any(|item| item.kind.to_ascii_lowercase().contains("volume"))
 }
 
 fn run(program: &Path, args: &[&str]) -> Result<String, String> {
@@ -136,7 +144,7 @@ mod tests {
     fn parsea_la_salida_json_de_docker() {
         let output = concat!(
             "{\"Type\":\"Images\",\"TotalCount\":\"5\",\"Active\":\"1\",\"Size\":\"2GB\",\"Reclaimable\":\"1GB\"}\n",
-            "{\"Type\":\"Volumes\",\"TotalCount\":\"2\",\"Active\":\"1\",\"Size\":\"100MB\",\"Reclaimable\":\"50MB\"}\n"
+            "{\"Type\":\"Local Volumes\",\"TotalCount\":\"2\",\"Active\":\"1\",\"Size\":\"100MB\",\"Reclaimable\":\"50MB\"}\n"
         );
 
         let items = parse_df(output);
@@ -144,7 +152,20 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].kind, "Images");
         assert_eq!(items[0].reclaimable, "1GB");
-        assert_eq!(items[1].kind, "Volumes");
+        assert_eq!(items[1].kind, "Local Volumes");
+    }
+
+    #[test]
+    fn advierte_si_hay_volumenes_locales() {
+        let output = concat!(
+            "{\"Type\":\"Images\",\"TotalCount\":\"5\",\"Active\":\"1\",\"Size\":\"2GB\",\"Reclaimable\":\"1GB\"}\n",
+            "{\"Type\":\"Local Volumes\",\"TotalCount\":\"2\",\"Active\":\"1\",\"Size\":\"100MB\",\"Reclaimable\":\"50MB\"}\n"
+        );
+
+        let report = report_from_output(output);
+
+        assert!(report.warning.is_some());
+        assert!(has_volumes(&report.items));
     }
 
     #[test]
