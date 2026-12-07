@@ -101,7 +101,9 @@ Extracción ZIP segura (requiere `unpack_archives=true` en `settings.json` o
 ```
 
 La extracción rechaza rutas absolutas, `..`, symlinks, destinos existentes y
-archivos que superen los límites de seguridad.
+archivos que superen los límites de seguridad. La extracción automática crea
+una carpeta junto al ZIP; el undo borra esa carpeta generada, así que no guardes
+cambios manuales allí antes de deshacer.
 
 También se pueden separar las piezas, por ejemplo para depurar:
 
