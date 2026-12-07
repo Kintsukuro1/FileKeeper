@@ -475,6 +475,22 @@ async function main() {
     check("sin overflow horizontal en 390px", overflow <= 2);
     await screenshot("09-mobile-claro.png");
 
+    await cdp.send("Accessibility.enable");
+    const tree = await cdp.send("Accessibility.getFullAXTree");
+    const interactiveRoles = new Set([
+      "button",
+      "textbox",
+      "checkbox",
+      "combobox",
+      "link",
+      "textarea",
+    ]);
+    const unnamed = (tree.nodes ?? [])
+      .filter((node) => !node.ignored && interactiveRoles.has(node.role?.value))
+      .filter((node) => !node.name?.value?.trim())
+      .map((node) => node.role?.value ?? "sin rol");
+    check(`controles con nombre accesible (${unnamed.length} sin nombre)`, unnamed.length === 0);
+
     fs.mkdirSync(path.join(nextRoot, "node_modules"), { recursive: true });
     fs.writeFileSync(path.join(nextRoot, "node_modules", "dependencia.js"), "cache");
     await evaluate(`(() => {
