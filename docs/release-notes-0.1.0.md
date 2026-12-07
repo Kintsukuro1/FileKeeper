@@ -1,7 +1,7 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-07
-- **Commit:** `6c8306b77632af9f249e6fd25f569802870d0575`
+- **Commit:** `cdc1901b010c1146fc18056b6464cb64d12b5726`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
 - **Tamaño:** 5.358.265 bytes
 - **SHA-256:** `AD0D5B3211D073D9A6C284FAB0E00BD20082539F863A5AFC5AE65260768E092E`
