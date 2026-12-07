@@ -15,18 +15,20 @@ sobrescribir, journal y vuelta atrás. Los módulos solo agregan reglas de negoc
 |------------|-----------------|--------|
 | `core/inventory` | Recorrer raíces, juntar metadata, ignorar links y reparse points | Implementado, solo lectura |
 | `core/rules` | Clasificar por extensión y marcar riesgos | Implementado, v1 por extensión |
-| `core/safe_ops` | Planificar, validar y aplicar movimientos; nunca sobrescribir | Pendiente |
-| `core/journal` | Persistir operaciones, items y escaneos en SQLite | Esquema listo |
-| `modules/downloads` | Watcher, clasificación, descompresión, duplicados, cuarentena | Pendiente |
+| `core/hashing` | SHA-256 en streaming, con detección de archivos que cambian | Implementado |
+| `core/duplicates` | Agrupar por tamaño y confirmar duplicados por SHA-256 | Implementado |
+| `core/safe_ops` | Planificar, validar y aplicar movimientos; nunca sobrescribir | Implementado, sin API de escritura todavía |
+| `core/journal` | Persistir operaciones, items y escaneos en SQLite | Implementado con reconciliación al abrir |
+| `modules/downloads` | Organize manual: clasificación, riesgo, duplicados y colisiones. Sin watcher ni descompresión | Implementado el comando manual |
 | `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte, dry-run | Pendiente |
-| `api` | FastAPI local, JSON | Solo `/health` |
+| `api` | FastAPI local, JSON: journal de lectura y configuración | Implementado, solo lectura |
 | `frontend` | UI local | Pendiente |
 
 ## 3. Flujo de Bandeja (idea 28)
 
 1. `watchdog` observa la raíz de descargas.
-2. Ignora archivos temporales (`.crdownload`, `.part`, `.tmp`, `.download`) y
-   espera a que el tamaño se estabilice.
+2. Ignora archivos temporales (`.crdownload`, `.part`, `.partial`, `.tmp`,
+   `.download`, `.opdownload`) y espera a que el tamaño se estabilice.
 3. Clasifica por extensión/MIME y calcula marcas de riesgo.
 4. Si es un comprimido y la opción está activa, lo inspecciona y descomprime en
    una carpeta temporal segura; rechaza rutas con `..` o absolutas.
@@ -89,28 +91,48 @@ scans(id, root, mode, status, started_at, finished_at, files, bytes, error)
 
 - `operations.status`: `planned` -> `applied` -> `undone`, o `planned` ->
   `failed`.
-- `operation_items.status`: `planned`, `applied`, `undone`, `failed`.
+- `operation_items.status`: `planned`, `applied`, `delete_pending`, `undone`,
+  `failed`. `delete_pending` es una copia entre volúmenes ya verificada a la que
+  solo faltó borrarle el origen; deshacerla verifica que siga coincidiendo y la
+  deja en su lugar (v1 no borra nada). Si el origen desapareció, la copia pasa a
+  ser la definitiva y el item queda `applied`.
 - El journal es la fuente de verdad para deshacer. Si la app se cae a mitad de
-  una operación, al arrancar se reconcilian los items en estado `planned`.
+  una operación, al arrancar se reconcilian los items en estado `planned`. Esa
+  reconciliación nunca mueve archivos: solo compara origen y destino en disco,
+  contra el hash registrado si existe y, si no, por contenido. Si no existe
+  ninguno de los dos y tampoco la carpeta del origen, el item queda `planned`
+  para reintentar en el próximo arranque (volumen desconectado).
 - Los escaneos guardan solo el resumen. El detalle de archivos vive en memoria o
   en un archivo de reporte, para no inflar la base.
 
-## 6. API propuesta
+## 6. API
 
-Todas las rutas son locales. La API se bindea a `127.0.0.1` y exige un token
-generado al arrancar; la UI lo recibe en la página inicial. Nada de exponerla a
-la LAN.
+Todas las rutas son locales. La API se bindea a `127.0.0.1`. El token local es
+la Fase 3 del roadmap: hasta que exista, la API no expone escritura, solo
+lectura del journal y la configuración.
+
+Implementado:
 
 ```text
 GET  /health
 GET  /api/settings
+GET  /api/operations?limit=50&status=applied
+GET  /api/operations/{id}          # operación + items
+```
+
+Pendiente (escritura, primero el token):
+
+```text
 POST /api/scans                  {root, mode}
 GET  /api/scans/{id}
-GET  /api/operations
-POST /api/operations/plan        {kind, items}
-POST /api/operations/{id}/apply  {confirm: true}
+POST /api/organize/plan          {items}
+POST /api/organize/apply         {items, confirm: true}
 POST /api/operations/{id}/undo
 ```
+
+El arranque abre el journal, aplica el esquema y reconcilia las operaciones
+`planned`. Cada pedido usa su propia conexión SQLite: no hay conexión compartida
+entre hilos.
 
 ## 7. Capa de operaciones seguras
 
@@ -118,7 +140,9 @@ POST /api/operations/{id}/undo
 
 1. La ruta de origen y la de destino deben estar dentro de raíces allowlisted.
 2. Se resuelve la ruta canónica y se rechaza cualquier escape con `..`.
-3. No se sigue ningún link ni reparse point.
+3. No se entra a links ni reparse points. Un link que sea el último componente
+   se rechaza; uno intermedio se resuelve y la ruta real debe caer dentro de las
+   raíces.
 4. Si el destino existe, se agrega sufijo ` (1)`, ` (2)`, etc. Nunca se
    sobrescribe.
 5. Si el destino está en otro volumen, se copia, se verifica el hash y recién
@@ -135,9 +159,12 @@ POST /api/operations/{id}/undo
 - No ejecuta archivos descargados ni comandos del sistema.
 - No usa `shell=True`.
 - No abre puertos fuera de loopback.
+- La API valida `Host` (`127.0.0.1`, `localhost`, `[::1]`): una página remota que
+  apunte su DNS a 127.0.0.1 recibe 400 y no puede leer rutas locales.
+- El token local (pendiente) evita que cualquier página web abierta escriba en
+  la API.
 - No sube contenido. El hash SHA-256 se puede consultar, el archivo no.
 - Los logs no incluyen contenido de archivos, solo rutas y metadata.
-- El token local evita que cualquier página web abierta llame a la API.
 
 ## 9. Decisiones pendientes
 

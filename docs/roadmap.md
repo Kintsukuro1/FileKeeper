@@ -9,21 +9,21 @@
 - [x] Esquema SQLite para operaciones y escaneos.
 - [x] Tests iniciales.
 - [ ] Escáner con progreso y cancelación.
-- [ ] Hash SHA-256 en streaming.
+- [x] Hash SHA-256 en streaming.
 - [ ] Reporte JSON/Markdown.
-- [ ] `safe_ops` con plan, apply y undo.
-- [ ] Journal integrado en la API.
+- [x] `safe_ops` con plan, apply y undo.
+- [x] Journal integrado en la API (lectura; escritura espera el token).
 
 ## Fase 1 — Bandeja (28)
 
-- [ ] Comando manual `organize` con dry-run.
-- [ ] Reglas de destino y colisiones.
-- [ ] Detección de duplicados.
-- [ ] Cuarentena de sospechosos.
+- [x] Comando manual `organize` con dry-run.
+- [x] Reglas de destino y colisiones.
+- [x] Detección de duplicados.
+- [x] Cuarentena de sospechosos (a `Revisar/Sospechosos`; sin retención propia todavía).
 - [ ] Watcher con debounce.
 - [ ] Descompresión segura.
 - [ ] Reglas editables.
-- [ ] Tests de integración con carpeta temporal.
+- [x] Tests de integración con carpeta temporal.
 
 ## Fase 2 — Limpieza (29)
 

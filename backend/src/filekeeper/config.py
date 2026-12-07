@@ -20,12 +20,19 @@ def _env_path(name: str, default: Path) -> Path:
     return Path(value).expanduser() if value else default
 
 
+def _env_optional_path(name: str) -> Path | None:
+    value = os.environ.get(name)
+    return Path(value).expanduser() if value else None
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     app_name: str = "FileKeeper"
     data_dir: Path = Path("data")
     db_path: Path = Path("data/filekeeper.db")
     downloads_root: Path = Path.home() / "Downloads"
+    destination_root: Path | None = None
+    review_root: Path | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -36,6 +43,8 @@ class Settings:
             downloads_root=_env_path(
                 "FILEKEEPER_DOWNLOADS_ROOT", Path.home() / "Downloads"
             ),
+            destination_root=_env_optional_path("FILEKEEPER_DESTINATION_ROOT"),
+            review_root=_env_optional_path("FILEKEEPER_REVIEW_ROOT"),
         )
 
 

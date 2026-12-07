@@ -18,14 +18,20 @@ crearía dos formas distintas de decidir qué se mueve o se borra.
 
 Esqueleto inicial. Hoy solo hay:
 
-- API mínima con `/health`.
+- API local con `/health`, configuración y journal de lectura.
 - Escáner de archivos de solo lectura.
 - Clasificación por extensión con marcas de riesgo.
 - Esquema SQLite para el journal de operaciones y escaneos.
+- Hash SHA-256 en streaming.
+- Capa de escritura (`safe_ops`) con plan, apply y undo, y journal con
+  reconciliación al abrir.
+- Comando manual `organize` con dry-run por defecto, `--apply` y `undo`.
+- Detección de duplicados por tamaño + SHA-256: se conserva una copia y el
+  resto va a `Revisar/Duplicados/`.
 - Tests de esos puntos.
 
-No hay watcher, ni borrado, ni UI todavía. Nada de lo que hay mueve ni borra
-archivos del usuario.
+No hay watcher, descompresión ni UI todavía. No hay borrado: lo que no se
+clasifica va a `Revisar/`.
 
 ## Requisitos
 
@@ -40,10 +46,15 @@ cd C:\Users\Felipe\Desktop\Proyectos\filekeeper\backend
 uv sync
 uv run pytest
 uv run filekeeper scan C:\Users\Felipe\Downloads
+uv run filekeeper organize
+uv run filekeeper organize --apply
+uv run filekeeper undo 1
 uv run uvicorn filekeeper.main:app --reload --port 8765
 ```
 
-La API queda en `http://127.0.0.1:8765`. El comando `scan` es de solo lectura.
+La API queda en `http://127.0.0.1:8765`: `/health`, `/api/settings`,
+`/api/operations` y `/api/operations/{id}`. `scan` es de solo lectura.
+`organize` sin `--apply` es un dry-run: muestra el plan y no mueve nada.
 
 ## Estructura
 
@@ -59,12 +70,16 @@ scripts/    helpers de desarrollo
 
 1. Ninguna operación sale de las raíces configuradas.
 2. Nunca se sobrescribe un archivo: si hay colisión, se resuelve con sufijo.
-3. No se siguen symlinks, junctions ni reparse points.
+3. No se entra a carpetas que son symlinks, junctions ni reparse points. Si la
+   ruta indicada pasa por uno, se resuelve y se exige que la ruta real quede
+   dentro de las raíces.
 4. La limpieza es dry-run por defecto; borrar requiere confirmación explícita.
 5. Toda operación aplicada queda en el journal; las que mueven archivos tienen
    vuelta atrás.
-6. No se sube contenido a la nube. Como mucho, se consulta un hash.
-7. No se ejecuta ni se abre ningún archivo descargado.
+6. La API solo responde a `127.0.0.1`, `localhost` o `[::1]`; la escritura
+   exigirá un token local.
+7. No se sube contenido a la nube. Como mucho, se consulta un hash.
+8. No se ejecuta ni se abre ningún archivo descargado.
 
 ## Documentos
 
