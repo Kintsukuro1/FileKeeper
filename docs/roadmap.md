@@ -21,6 +21,7 @@
 - [x] Detección de duplicados.
 - [x] Cuarentena de sospechosos (a `Revisar/Sospechosos`; sin retención propia todavía).
 - [x] Watcher con polling y estabilidad de tamaño (sin `watchdog`).
+- [x] Estado del watcher visible en la UI y refresco automático al detectar movimientos.
 - [ ] Descompresión segura.
 - [x] Reglas editables en YAML (`data/rules.yaml`).
 - [x] Tests de integración con carpeta temporal.
@@ -40,8 +41,11 @@
 
 - [x] UI HTML/JS sin build (servida por la API).
 - [x] Pantalla Bandeja: plan, confirmación, cola de revisión.
+- [x] Revisión accionable (mover a Clasificado, copiar ruta) y subcarpetas opcionales.
+- [x] Pantalla Configuración: raíz, modo recursivo y reglas de ejemplo.
 - [ ] Pantalla Limpieza: escaneo, categorías, dry-run, confirmación.
 - [x] Pantalla Historial: operaciones, detalle por archivo y undo.
+- [x] Historial paginado, vista previa de lotes grandes y errores por archivo.
 - [x] Token local para la API (escritura autenticada; la UI lo recibe en la página).
 - [x] Accesibilidad y teclado (básica: landmarks, foco visible, tablas semánticas,
   regiones live; falta auditoría con lector de pantalla).
@@ -49,6 +53,7 @@
 ## Fase 4 — Empaquetado
 
 - [x] Script de arranque para Windows (`scripts/dev.ps1`).
+- [x] Arranque conjunto de API y watcher (`filekeeper start`).
 - [ ] Backup de la base SQLite.
 - [x] Ejecutable único (`cargo build --release`).
 - [ ] Documentación de uso (más allá del README).

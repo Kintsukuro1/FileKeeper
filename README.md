@@ -24,11 +24,13 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - `safe_ops` con plan, apply y undo; nunca sobrescribe y verifica las copias
   entre volúmenes.
 - Journal SQLite con reconciliación al arrancar.
-- CLI `scan`, `organize` (dry-run por defecto) y `undo`.
+- CLI `scan`, `organize` (dry-run por defecto), `undo`, `watch` y `start`.
 - API local con token y UI en HTML/JS servida por la misma API.
 - Watcher por polling con estabilidad, lock de instancia y reintentos acotados.
+- `start` corre la API y el watcher en un solo proceso; la UI muestra su estado
+  y se refresca cuando hay movimientos.
 
-109 tests, `cargo clippy -D warnings` y `cargo fmt --check` limpios.
+125 tests, `cargo clippy -D warnings` y `cargo fmt --check` limpios.
 
 La Limpieza (idea 29) todavía no está implementada. No hay borrado: lo que no se
 clasifica va a `Revisar/`.
@@ -43,16 +45,29 @@ clasifica va a `Revisar/`.
 
 ```powershell
 cargo build --release
-.\target\release\filekeeper.exe serve
-.\target\release\filekeeper.exe watch
+.\target\release\filekeeper.exe start
 ```
 
-La UI queda en `http://127.0.0.1:8765`. El token local está en `data/token`.
-`serve` y `watch` son procesos separados; `scripts\dev.ps1` arranca los dos con
-la build de desarrollo.
+`start` abre la UI en `http://127.0.0.1:8765` y deja el watcher activo en el
+mismo proceso. El token local está en `data/token`.
 
-Reglas de destino: si `data/rules.yaml` no existe se usan los defaults; si es
-inválido, la app falla con un error claro en vez de ignorarlo.
+También se pueden separar las piezas, por ejemplo para depurar:
+
+```powershell
+.\target\release\filekeeper.exe serve   # solo UI y API
+.\target\release\filekeeper.exe watch   # solo watcher
+```
+
+La raíz vigilada y el modo recursivo se cambian desde **Configuración** en la UI
+(o con `FILEKEEPER_DOWNLOADS_ROOT` / `FILEKEEPER_RECURSIVE`). Si usás esas
+variables, tienen prioridad y la UI rechaza cambiarlas hasta que las quites, para
+que la API y un `watch` externo no queden con raíces distintas. `scripts\dev.ps1`
+usa la build de desarrollo y arranca `start`.
+
+Reglas de destino: si `data/rules.yaml` no existe se usan los defaults. Si es
+inválido, la app avisa en la UI y arranca con los defaults en vez de fallar. El
+ejemplo completo está en `docs/rules.example.yaml` y también se puede ver y
+copiar desde Configuración.
 
 ## Desarrollo
 

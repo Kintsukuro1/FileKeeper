@@ -14,7 +14,9 @@ use crate::config::Settings;
 use crate::core::duplicates::{DuplicateScan, HashCache, find_duplicates, find_duplicates_cached};
 use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, is_link_like, scan};
 use crate::core::rules::{Flag, Rules, classify, load_rules};
-use crate::core::safe_ops::{MoveRequest, Plan, SafeOpsError, is_within, plan_moves};
+use crate::core::safe_ops::{
+    MoveRequest, Plan, SafeOpsError, is_within, plan_moves, strip_verbatim,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OrganizeError {
@@ -31,8 +33,6 @@ pub enum OrganizeError {
     #[error("No es una carpeta: {0}")]
     NotADirectory(PathBuf),
     #[error(transparent)]
-    Rules(#[from] crate::core::rules::RulesError),
-    #[error(transparent)]
     SafeOps(#[from] SafeOpsError),
 }
 
@@ -42,32 +42,39 @@ pub struct OrganizeConfig {
     pub destination_root: PathBuf,
     pub review_root: PathBuf,
     pub rules: Rules,
+    pub rules_error: Option<String>,
+    pub recursive: bool,
 }
 
 impl OrganizeConfig {
-    pub fn from_settings(
-        settings: &Settings,
-        watch_root: Option<&Path>,
-    ) -> Result<Self, OrganizeError> {
+    pub fn from_settings(settings: &Settings, watch_root: Option<&Path>) -> Self {
         let root = match watch_root {
             Some(path) => absolute(path),
             None => absolute(&settings.downloads_root),
         };
+        let root = strip_verbatim(&root);
         let destination_root = settings
             .destination_root
             .clone()
+            .map(|path| strip_verbatim(&path))
             .unwrap_or_else(|| root.join("Clasificado"));
         let review_root = settings
             .review_root
             .clone()
+            .map(|path| strip_verbatim(&path))
             .unwrap_or_else(|| root.join("Revisar"));
-        let rules = load_rules(&settings.rules_path)?;
-        Ok(Self {
+        let (rules, rules_error) = match load_rules(&settings.rules_path) {
+            Ok(rules) => (rules, None),
+            Err(error) => (Rules::default(), Some(error.to_string())),
+        };
+        Self {
             watch_root: root,
             destination_root,
             review_root,
             rules,
-        })
+            rules_error,
+            recursive: settings.recursive,
+        }
     }
 
     pub fn allowed_roots(&self) -> Vec<PathBuf> {
@@ -76,6 +83,20 @@ impl OrganizeConfig {
             self.destination_root.clone(),
             self.review_root.clone(),
         ]
+    }
+
+    /// Destino normal para un archivo que el usuario aprobó desde `Revisar/`.
+    pub fn accept_destination(&self, entry: &FileEntry) -> PathBuf {
+        let classification = classify(&entry.path, &self.rules);
+        let name = entry
+            .path
+            .file_name()
+            .map(|name| name.to_os_string())
+            .unwrap_or_default();
+        self.destination_root
+            .join(classification.category)
+            .join(year(entry).to_string())
+            .join(name)
     }
 }
 
@@ -113,6 +134,8 @@ pub struct OrganizePlan {
     pub decisions: Vec<Decision>,
     pub skipped: Vec<Skipped>,
     pub duplicates: DuplicateScan,
+    pub folders_skipped: usize,
+    pub recursive: bool,
 }
 
 pub fn decide(
@@ -186,7 +209,7 @@ pub fn plan_organize(
         return Err(OrganizeError::Managed(origin));
     }
 
-    let (entries, skipped) = collect(&origin, config, recursive)?;
+    let (entries, skipped, folders_skipped) = collect(&origin, config, recursive)?;
 
     let owned_archive;
     let archive = match archive {
@@ -240,6 +263,8 @@ pub fn plan_organize(
         decisions,
         skipped,
         duplicates,
+        folders_skipped,
+        recursive,
     })
 }
 
@@ -247,7 +272,7 @@ pub fn collect(
     path: &Path,
     config: &OrganizeConfig,
     recursive: bool,
-) -> Result<(Vec<FileEntry>, Vec<Skipped>), OrganizeError> {
+) -> Result<(Vec<FileEntry>, Vec<Skipped>, usize), OrganizeError> {
     let origin = absolute(path);
     if is_link_like(&origin) {
         return Ok((
@@ -256,6 +281,7 @@ pub fn collect(
                 path: origin,
                 reason: "es un link, junction o reparse point".into(),
             }],
+            0,
         ));
     }
     if origin.is_file() {
@@ -266,9 +292,10 @@ pub fn collect(
                     path: origin,
                     reason: "parece una descarga en curso".into(),
                 }],
+                0,
             ));
         }
-        return Ok((vec![entry_for(&origin)], Vec::new()));
+        return Ok((vec![entry_for(&origin)], Vec::new(), 0));
     }
     if !origin.is_dir() {
         return Err(if origin.exists() {
@@ -288,7 +315,7 @@ pub fn collect(
 fn collect_top_level(
     directory: &Path,
     config: &OrganizeConfig,
-) -> Result<(Vec<FileEntry>, Vec<Skipped>), OrganizeError> {
+) -> Result<(Vec<FileEntry>, Vec<Skipped>, usize), OrganizeError> {
     let read_dir = fs::read_dir(directory).map_err(|source| OrganizeError::Io {
         path: directory.to_path_buf(),
         source,
@@ -301,6 +328,7 @@ fn collect_top_level(
 
     let mut entries = Vec::new();
     let mut skipped = Vec::new();
+    let mut folders_skipped = 0;
     for child in children {
         if managed(&child, config) {
             continue;
@@ -313,6 +341,7 @@ fn collect_top_level(
             continue;
         }
         if child.is_dir() {
+            folders_skipped += 1;
             continue;
         }
         if ignored(&child, &config.rules) {
@@ -324,13 +353,13 @@ fn collect_top_level(
         }
         entries.push(entry_for(&child));
     }
-    Ok((entries, skipped))
+    Ok((entries, skipped, folders_skipped))
 }
 
 fn collect_recursive(
     directory: &Path,
     config: &OrganizeConfig,
-) -> Result<(Vec<FileEntry>, Vec<Skipped>), OrganizeError> {
+) -> Result<(Vec<FileEntry>, Vec<Skipped>, usize), OrganizeError> {
     let scanned = scan(directory, DEFAULT_SKIP_DIRS).map_err(|error| match error {
         crate::core::inventory::ScanError::NotFound(path) => OrganizeError::NotFound(path),
         crate::core::inventory::ScanError::NotADirectory(path) => {
@@ -353,7 +382,7 @@ fn collect_recursive(
         }
         entries.push(entry);
     }
-    Ok((entries, skipped))
+    Ok((entries, skipped, 0))
 }
 
 fn managed(path: &Path, config: &OrganizeConfig) -> bool {
@@ -374,7 +403,7 @@ fn ignored(path: &Path, rules: &Rules) -> bool {
         .any(|suffix| name.ends_with(suffix))
 }
 
-fn entry_for(path: &Path) -> FileEntry {
+pub fn entry_for(path: &Path) -> FileEntry {
     match fs::metadata(path) {
         Ok(metadata) => FileEntry {
             path: path.to_path_buf(),
@@ -430,13 +459,15 @@ mod tests {
             destination_root: None,
             review_root: None,
             rules_path: dir.join("rules.yaml"),
+            recursive: false,
+            settings_path: dir.join("settings.json"),
         }
     }
 
     fn config(dir: &Path) -> OrganizeConfig {
         let downloads = dir.join("Descargas");
         fs::create_dir_all(&downloads).unwrap();
-        OrganizeConfig::from_settings(&settings(dir), None).unwrap()
+        OrganizeConfig::from_settings(&settings(dir), None)
     }
 
     fn set_mtime(path: &Path, seconds: u64) {
@@ -584,7 +615,7 @@ mod tests {
         fs::write(config.watch_root.join("pelicula.mp4.crdownload"), "x").unwrap();
         fs::write(config.watch_root.join("video.part"), "x").unwrap();
 
-        let (entries, skipped) = collect(&config.watch_root, &config, false).unwrap();
+        let (entries, skipped, _) = collect(&config.watch_root, &config, false).unwrap();
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path.file_name().unwrap(), "ok.txt");
@@ -600,10 +631,10 @@ mod tests {
         fs::create_dir(&sub).unwrap();
         fs::write(sub.join("adentro.txt"), "x").unwrap();
 
-        let (entries, _) = collect(&config.watch_root, &config, false).unwrap();
+        let (entries, _, _) = collect(&config.watch_root, &config, false).unwrap();
         assert_eq!(entries.len(), 1);
 
-        let (recursive, _) = collect(&config.watch_root, &config, true).unwrap();
+        let (recursive, _, _) = collect(&config.watch_root, &config, true).unwrap();
         assert_eq!(recursive.len(), 2);
     }
 
@@ -619,7 +650,7 @@ mod tests {
         fs::create_dir_all(&revisar).unwrap();
         fs::write(revisar.join("sospechoso.exe"), "x").unwrap();
 
-        let (entries, _) = collect(&config.watch_root, &config, true).unwrap();
+        let (entries, _, _) = collect(&config.watch_root, &config, true).unwrap();
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path.file_name().unwrap(), "nuevo.txt");

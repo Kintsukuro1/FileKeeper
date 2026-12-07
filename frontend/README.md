@@ -5,9 +5,11 @@ UI local en HTML + JS plano, sin build ni `node_modules`. La API de Rust sirve
 
 ## Pantallas
 
-1. **Bandeja:** plan dry-run, confirmación con conteo, cola de revisión.
-2. **Historial:** operaciones, detalle por archivo y undo.
-3. **Limpieza:** pendiente (segunda mitad del proyecto).
+1. **Bandeja:** plan dry-run, confirmación con conteo, cola de revisión con
+   acciones para mover a Clasificado o copiar la ruta.
+2. **Historial:** operaciones paginadas, detalle por archivo y undo.
+3. **Configuración:** raíz vigilada, modo recursivo, ruta y ejemplo de reglas.
+4. **Limpieza:** pendiente (segunda mitad del proyecto).
 
 ## Reglas de UI
 

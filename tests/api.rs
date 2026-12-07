@@ -20,6 +20,8 @@ fn settings(dir: &Path) -> Settings {
         destination_root: None,
         review_root: None,
         rules_path: dir.join("rules.yaml"),
+        recursive: false,
+        settings_path: dir.join("settings.json"),
     }
 }
 
@@ -327,6 +329,117 @@ async fn plan_fuera_de_raiz_devuelve_problema() {
 }
 
 #[tokio::test]
+async fn apply_usa_el_plan_mostrado_y_no_toca_archivos_nuevos() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let first = settings.downloads_root.join("primero.pdf");
+    let extra = settings.downloads_root.join("extra.pdf");
+    fs::write(&first, "uno").unwrap();
+    fs::write(&extra, "dos").unwrap();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("documentos")
+        .join("primero.pdf");
+    let hash = filekeeper::core::hashing::sha256_file(&first)
+        .unwrap()
+        .sha256;
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": first.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "sha256": hash,
+                "size": 3
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["applied"], 1);
+    assert!(destination.exists());
+    assert!(!first.exists());
+    assert!(extra.exists());
+}
+
+#[tokio::test]
+async fn apply_rechaza_archivo_que_cambio_de_tamano() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let source = settings.downloads_root.join("factura.pdf");
+    fs::write(&source, "pdf").unwrap();
+    let destination = settings
+        .downloads_root
+        .join("Clasificado")
+        .join("documentos")
+        .join("factura.pdf");
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": source.to_string_lossy(),
+                "destination": destination.to_string_lossy(),
+                "size": 999
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(source.exists());
+    assert!(!destination.exists());
+}
+
+#[tokio::test]
+async fn apply_rechaza_destino_fuera_de_las_raices() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let token = token(&settings);
+    let source = settings.downloads_root.join("factura.pdf");
+    fs::write(&source, "pdf").unwrap();
+    let outside = settings.data_dir.join("afuera.pdf");
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/organize/apply",
+        Some(&token),
+        Some(json!({
+            "confirm": true,
+            "items": [{
+                "source": source.to_string_lossy(),
+                "destination": outside.to_string_lossy()
+            }]
+        })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(source.exists());
+    assert!(!outside.exists());
+}
+
+#[tokio::test]
 async fn apply_con_problemas_da_400() {
     let dir = tempfile::tempdir().unwrap();
     let settings = settings(dir.path());
@@ -365,6 +478,279 @@ async fn review_lista_la_cola() {
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["folder"], "Duplicados");
     assert!(files[0]["path"].as_str().unwrap().ends_with("copia.txt"));
+}
+
+#[tokio::test]
+async fn status_inicial_watcher_detenido() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings).unwrap();
+
+    let (status, body) = send(&app, "GET", "/api/status", None, None, "127.0.0.1").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["watcher"]["running"], false);
+    assert_eq!(body["watcher"]["lock_held"], false);
+    assert!(body["watcher"]["last_tick"].is_null());
+}
+
+#[tokio::test]
+async fn status_detecta_watcher_en_otro_proceso() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(settings.data_dir.join("watcher.lock"))
+        .unwrap();
+    assert!(fs4::fs_std::FileExt::try_lock_exclusive(&lock).unwrap());
+
+    let (status, body) = send(&app, "GET", "/api/status", None, None, "127.0.0.1").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["watcher"]["running"], false);
+    assert_eq!(body["watcher"]["lock_held"], true);
+}
+
+#[tokio::test]
+async fn rules_expone_actuales_y_ejemplo() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings).unwrap();
+
+    let (status, body) = send(&app, "GET", "/api/rules", None, None, "127.0.0.1").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["example"].as_str().unwrap().contains("categories:"));
+    assert!(
+        body["current"]["categories"]["documentos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|value| value == ".pdf")
+    );
+}
+
+#[tokio::test]
+async fn reglas_invalidas_arrancan_con_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    fs::write(&settings.rules_path, "categorias: [\"typo\"]\n").unwrap();
+    let app = build_app(settings.clone()).unwrap();
+    fs::write(settings.downloads_root.join("a.pdf"), "x").unwrap();
+
+    let (settings_status, body) = send(&app, "GET", "/api/settings", None, None, "127.0.0.1").await;
+    let (plan_status, plan_body) = send(
+        &app,
+        "POST",
+        "/api/organize/plan",
+        Some(&token(&settings)),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(settings_status, StatusCode::OK);
+    assert!(body["rules_error"].as_str().unwrap().contains("YAML"));
+    assert_eq!(plan_status, StatusCode::OK);
+    assert_eq!(plan_body["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn settings_put_requiere_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/settings",
+        None,
+        Some(json!({ "downloads_root": settings.downloads_root.to_string_lossy(), "recursive": false })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn settings_put_cambia_la_raiz_y_persiste() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let nueva = dir.path().join("Otra");
+    fs::create_dir_all(&nueva).unwrap();
+    fs::write(nueva.join("nota.pdf"), "x").unwrap();
+
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/settings",
+        Some(&token(&settings)),
+        Some(json!({ "downloads_root": nueva.to_string_lossy(), "recursive": false })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["downloads_root"].as_str().unwrap().ends_with("Otra"));
+    let saved = fs::read_to_string(&settings.settings_path).unwrap();
+    assert!(saved.contains("Otra"));
+
+    let (_, plan) = send(
+        &app,
+        "POST",
+        "/api/organize/plan",
+        Some(&token(&settings)),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+    assert_eq!(plan["items"].as_array().unwrap().len(), 1);
+    assert!(
+        plan["items"][0]["source"]
+            .as_str()
+            .unwrap()
+            .ends_with("nota.pdf")
+    );
+}
+
+#[tokio::test]
+async fn settings_put_rechaza_raiz_inexistente() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/settings",
+        Some(&token(&settings)),
+        Some(json!({ "downloads_root": dir.path().join("nope").to_string_lossy(), "recursive": false })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn review_accept_mueve_a_clasificado() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let suspicious = settings
+        .downloads_root
+        .join("Revisar")
+        .join("Sospechosos")
+        .join("factura.pdf.exe");
+    fs::create_dir_all(suspicious.parent().unwrap()).unwrap();
+    fs::write(&suspicious, "trampa").unwrap();
+
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/review/accept",
+        Some(&token(&settings)),
+        Some(json!({ "path": suspicious.to_string_lossy() })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    let destination = PathBuf::from(body["destination"].as_str().unwrap());
+    assert!(destination.exists());
+    assert!(!suspicious.exists());
+    assert!(destination.starts_with(settings.downloads_root.join("Clasificado")));
+}
+
+#[tokio::test]
+async fn review_accept_rechaza_fuera_de_revisar() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    fs::create_dir_all(settings.downloads_root.join("Revisar")).unwrap();
+    let outside = settings.downloads_root.join("suelto.txt");
+    fs::write(&outside, "x").unwrap();
+
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/review/accept",
+        Some(&token(&settings)),
+        Some(json!({ "path": outside.to_string_lossy() })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(outside.exists());
+}
+
+#[tokio::test]
+async fn plan_recursivo_y_carpetas_omitidas() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let sub = settings.downloads_root.join("sub");
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join("adentro.txt"), "x").unwrap();
+
+    let (_, flat) = send(
+        &app,
+        "POST",
+        "/api/organize/plan",
+        Some(&token(&settings)),
+        Some(json!({})),
+        "127.0.0.1",
+    )
+    .await;
+    let (_, recursive) = send(
+        &app,
+        "POST",
+        "/api/organize/plan",
+        Some(&token(&settings)),
+        Some(json!({ "recursive": true })),
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(flat["items"].as_array().unwrap().len(), 0);
+    assert_eq!(flat["folders_skipped"], 1);
+    assert_eq!(recursive["items"].as_array().unwrap().len(), 1);
+    assert_eq!(recursive["folders_skipped"], 0);
+}
+
+#[tokio::test]
+async fn operations_pagina_con_offset() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = settings(dir.path());
+    let app = build_app(settings.clone()).unwrap();
+    let mut conn = filekeeper::core::journal::connect(&settings.db_path).unwrap();
+    let first = filekeeper::core::journal::create_operation(&mut conn, "move", &[], None).unwrap();
+    let second = filekeeper::core::journal::create_operation(&mut conn, "move", &[], None).unwrap();
+    let third = filekeeper::core::journal::create_operation(&mut conn, "move", &[], None).unwrap();
+    conn.close().unwrap();
+    assert!(first < second && second < third);
+
+    let (status, body) = send(
+        &app,
+        "GET",
+        "/api/operations?limit=1&offset=1",
+        None,
+        None,
+        "127.0.0.1",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["id"], second);
 }
 
 #[tokio::test]

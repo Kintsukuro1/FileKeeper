@@ -4,18 +4,19 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use filekeeper::config::Settings;
+use filekeeper::config::{Settings, settings_file_is_valid};
 use filekeeper::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, scan};
 use filekeeper::core::journal;
-use filekeeper::core::rules::{classify, load_rules};
+use filekeeper::core::rules::{Rules, classify, load_rules};
 use filekeeper::core::safe_ops::{apply_plan, undo_operation};
 use filekeeper::modules::downloads::organize::{
     OrganizeConfig, OrganizePlan, keeper_map, plan_organize,
 };
-use filekeeper::modules::downloads::watcher;
+use filekeeper::modules::downloads::watcher::{self, WatcherStatus};
 
 #[derive(Parser)]
 #[command(
@@ -40,8 +41,11 @@ enum Command {
         #[arg(long)]
         root: Option<PathBuf>,
         /// Incluir subcarpetas.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "no_recursive")]
         recursive: bool,
+        /// Excluir subcarpetas aunque la configuración diga lo contrario.
+        #[arg(long)]
+        no_recursive: bool,
         /// No comparar contra lo ya clasificado.
         #[arg(long)]
         skip_destination: bool,
@@ -56,8 +60,13 @@ enum Command {
         #[arg(long)]
         root: Option<PathBuf>,
     },
-    /// Sirve la API local y (más adelante) la UI.
+    /// Sirve la API local y la UI.
     Serve {
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+    },
+    /// Arranca la API y el watcher en un solo proceso (modo normal).
+    Start {
         #[arg(long, default_value_t = 8765)]
         port: u16,
     },
@@ -95,11 +104,13 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
             path,
             root,
             recursive,
+            no_recursive,
             skip_destination,
             apply,
-        } => organize(path, root, recursive, skip_destination, apply),
+        } => organize(path, root, recursive, no_recursive, skip_destination, apply),
         Command::Undo { operation_id, root } => undo(operation_id, root),
         Command::Serve { port } => serve(port),
+        Command::Start { port } => start(port),
         Command::Watch {
             once,
             stable_seconds,
@@ -111,7 +122,13 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
 
 fn scan_report(root: &Path) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
-    let rules = load_rules(&settings.rules_path)?;
+    let rules = match load_rules(&settings.rules_path) {
+        Ok(rules) => rules,
+        Err(error) => {
+            eprintln!("Aviso: {error}; se usan las reglas por defecto");
+            Rules::default()
+        }
+    };
     let entries = scan(root, DEFAULT_SKIP_DIRS)?;
 
     let mut totals: BTreeMap<String, (u64, u64)> = BTreeMap::new();
@@ -151,11 +168,22 @@ fn organize(
     path: Option<PathBuf>,
     root: Option<PathBuf>,
     recursive: bool,
+    no_recursive: bool,
     skip_destination: bool,
     apply: bool,
 ) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
-    let config = OrganizeConfig::from_settings(&settings, root.as_deref())?;
+    let config = OrganizeConfig::from_settings(&settings, root.as_deref());
+    if let Some(error) = &config.rules_error {
+        eprintln!("Aviso: reglas inválidas, se usan los defaults: {error}");
+    }
+    let recursive = if no_recursive {
+        false
+    } else if recursive {
+        true
+    } else {
+        config.recursive
+    };
     let origin = path.unwrap_or_else(|| config.watch_root.clone());
 
     let empty: Vec<FileEntry> = Vec::new();
@@ -207,7 +235,7 @@ fn organize(
 
 fn undo(operation_id: i64, root: Option<PathBuf>) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
-    let config = OrganizeConfig::from_settings(&settings, root.as_deref())?;
+    let config = OrganizeConfig::from_settings(&settings, root.as_deref());
     let conn = journal::open_journal(&settings)?;
 
     match undo_operation(&conn, operation_id, &config.allowed_roots()) {
@@ -237,6 +265,15 @@ fn serve(port: u16) -> Result<u8, Box<dyn Error>> {
     Ok(0)
 }
 
+fn start(port: u16) -> Result<u8, Box<dyn Error>> {
+    let settings = Settings::from_env();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(filekeeper::api::serve_with_watcher(settings, port))?;
+    Ok(0)
+}
+
 fn watch(
     once: bool,
     stable_seconds: u64,
@@ -244,15 +281,52 @@ fn watch(
     root: Option<PathBuf>,
 ) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
-    let config = OrganizeConfig::from_settings(&settings, root.as_deref())?;
+    let config = OrganizeConfig::from_settings(&settings, root.as_deref());
+    if let Some(error) = &config.rules_error {
+        eprintln!("Aviso: reglas inválidas, se usan los defaults: {error}");
+    }
+    let config = Arc::new(RwLock::new(config));
+    if !once {
+        spawn_settings_reload(settings.clone(), config.clone(), root);
+    }
+    let status = Arc::new(Mutex::new(WatcherStatus::default()));
     watcher::run(
         &settings,
         config,
         once,
         stable_seconds,
         Duration::from_secs(tick_seconds.max(1)),
+        status,
     )?;
     Ok(0)
+}
+
+/// `watch` corre en otro proceso que la API: relee `settings.json` cuando la UI
+/// lo cambia. `start` no lo necesita porque comparte el RwLock.
+fn spawn_settings_reload(
+    settings: Settings,
+    config: Arc<RwLock<OrganizeConfig>>,
+    root: Option<PathBuf>,
+) {
+    std::thread::spawn(move || {
+        let mut last = std::fs::read_to_string(&settings.settings_path).ok();
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let current = std::fs::read_to_string(&settings.settings_path).ok();
+            if current.is_none() || current == last {
+                continue;
+            }
+            if !settings_file_is_valid(&settings.settings_path) {
+                continue;
+            }
+            last = current;
+            let fresh = Settings::from_env();
+            let next = OrganizeConfig::from_settings(&fresh, root.as_deref());
+            *config
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = next;
+        }
+    });
 }
 
 fn print_plan(snapshot: &OrganizePlan, config: &OrganizeConfig, origin: &Path) {
@@ -263,6 +337,12 @@ fn print_plan(snapshot: &OrganizePlan, config: &OrganizeConfig, origin: &Path) {
         plan.items.len(),
         format_bytes(plan.total_bytes())
     );
+    if snapshot.folders_skipped > 0 {
+        println!(
+            "  {} carpetas no se procesan; usá --recursive o activá \"Incluir subcarpetas\".",
+            snapshot.folders_skipped
+        );
+    }
     if snapshot.duplicates.hashed > 0 {
         println!(
             "  {} archivos hasheados, {} grupos de duplicados",

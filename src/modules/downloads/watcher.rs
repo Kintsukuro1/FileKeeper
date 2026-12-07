@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,15 @@ use crate::core::safe_ops::{MoveRequest, Plan, PlanItem, apply_plan, plan_moves}
 use crate::modules::downloads::organize::{OrganizeConfig, OrganizeError, plan_organize};
 
 const MAX_ATTEMPTS: u32 = 3;
+
+#[derive(Debug, Clone, Default)]
+pub struct WatcherStatus {
+    pub running: bool,
+    pub started_at: Option<String>,
+    pub last_tick: Option<String>,
+    pub last_operation: Option<i64>,
+    pub error: Option<String>,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum WatcherError {
@@ -73,10 +83,11 @@ impl StabilityTracker {
 
 pub fn run(
     settings: &Settings,
-    config: OrganizeConfig,
+    config: Arc<RwLock<OrganizeConfig>>,
     once: bool,
     stable_seconds: u64,
     tick: Duration,
+    status: Arc<Mutex<WatcherStatus>>,
 ) -> Result<(), WatcherError> {
     let lock_path = settings.data_dir.join("watcher.lock");
     fs::create_dir_all(&settings.data_dir)?;
@@ -86,31 +97,62 @@ pub fn run(
         .read(true)
         .write(true)
         .open(&lock_path)?;
-    let acquired = lock.try_lock_exclusive()?;
+    let acquired = {
+        let mut acquired = false;
+        for _ in 0..20 {
+            if lock.try_lock_exclusive()? {
+                acquired = true;
+                break;
+            }
+            sleep(Duration::from_millis(50));
+        }
+        acquired
+    };
     if !acquired {
         return Err(WatcherError::AlreadyRunning(lock_path));
     }
     let _lock = lock;
+    {
+        let mut current = status
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        current.running = true;
+        current.started_at = Some(journal::utc_now());
+        current.error = None;
+    }
 
     let mut conn = journal::open_journal(settings)?;
-    let mut archive: Vec<FileEntry> = if config.destination_root.is_dir() {
-        scan(&config.destination_root, DEFAULT_SKIP_DIRS)?
-    } else {
-        Vec::new()
-    };
+    let mut archive: Vec<FileEntry> = Vec::new();
+    let mut last_roots: Option<(PathBuf, PathBuf)> = None;
     let mut cache = HashCache::new();
     let mut tracker = StabilityTracker::new(Duration::from_secs(stable_seconds));
     let mut attempts: HashMap<PathBuf, u32> = HashMap::new();
     let mut gave_up: HashSet<PathBuf> = HashSet::new();
     let mut seen_problems: HashSet<String> = HashSet::new();
 
-    println!("Watcher sobre {}", config.watch_root.display());
+    let initial = read_config(&config);
+    println!("Watcher sobre {}", initial.watch_root.display());
 
     loop {
+        let current_config = read_config(&config);
+        let roots = (
+            current_config.watch_root.clone(),
+            current_config.destination_root.clone(),
+        );
+        if last_roots.as_ref() != Some(&roots) {
+            archive = if current_config.destination_root.is_dir() {
+                scan(&current_config.destination_root, DEFAULT_SKIP_DIRS)?
+            } else {
+                Vec::new()
+            };
+            cache.clear();
+            last_roots = Some(roots);
+        }
+
         let snapshot = plan_organize(
-            &config.watch_root,
-            &config,
-            false,
+            &current_config.watch_root,
+            &current_config,
+            current_config.recursive,
             Some(&archive),
             Some(&mut cache),
         )?;
@@ -155,6 +197,12 @@ pub fn run(
                     "Operación {}: {} movidos, {} fallidos",
                     result.operation_id, result.applied, result.failed
                 );
+                {
+                    let mut current = status
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    current.last_operation = Some(result.operation_id);
+                }
                 update_archive(&conn, &mut archive, &mut cache, &plan, result.operation_id)?;
 
                 if !result.errors.is_empty() {
@@ -163,7 +211,7 @@ pub fn run(
                         let count = attempts.entry(source.clone()).or_insert(0);
                         *count += 1;
                         if *count >= MAX_ATTEMPTS && !gave_up.contains(source) {
-                            let moved = move_to_errors(&mut conn, &config, source)?;
+                            let moved = move_to_errors(&mut conn, &current_config, source)?;
                             gave_up.insert(source.clone());
                             if moved {
                                 println!(
@@ -192,13 +240,31 @@ pub fn run(
             }
         }
 
+        {
+            let mut current = status
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            current.last_tick = Some(journal::utc_now());
+        }
+
         if once {
             break;
         }
         sleep(tick);
     }
 
+    let mut current = status
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    current.running = false;
     Ok(())
+}
+
+fn read_config(config: &Arc<RwLock<OrganizeConfig>>) -> OrganizeConfig {
+    config
+        .read()
+        .map(|guard| guard.clone())
+        .unwrap_or_else(|poisoned| poisoned.into_inner().clone())
 }
 
 fn update_archive(

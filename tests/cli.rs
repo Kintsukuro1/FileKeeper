@@ -94,6 +94,20 @@ fn organize_dry_run_no_mueve_nada() {
 }
 
 #[test]
+fn organize_avisa_reglas_invalidas_y_usa_defaults() {
+    let env = Env::new();
+    fs::create_dir_all(&env.data).unwrap();
+    fs::write(env.data.join("rules.yaml"), "categorias: [\"typo\"]\n").unwrap();
+    env.bind("factura.pdf", "pdf");
+
+    let output = env.run(&["organize"]);
+
+    assert!(output.status.success(), "{}", combined(&output));
+    assert!(combined(&output).contains("reglas inválidas"));
+    assert!(stdout(&output).contains("documentos"));
+}
+
+#[test]
 fn organize_apply_y_undo() {
     let env = Env::new();
     let pdf = env.bind("factura.pdf", "pdf");

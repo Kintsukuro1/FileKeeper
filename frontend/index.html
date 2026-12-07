@@ -13,25 +13,50 @@
   <a class="skip-link" href="#contenido">Saltar al contenido</a>
 
   <header>
-    <h1>FileKeeper</h1>
+    <div class="title-row">
+      <h1>FileKeeper</h1>
+      <div class="watcher">
+        <span id="watcher-state" class="badge" role="status" aria-live="polite">Watcher…</span>
+        <span id="watcher-detail" class="muted"></span>
+      </div>
+    </div>
     <p class="muted">Ordena Descargas sin borrar a ciegas. Todo queda en tu equipo.</p>
     <nav aria-label="Secciones">
       <a href="#bandeja">Bandeja</a>
       <a href="#historial">Historial</a>
+      <a href="#configuracion">Configuración</a>
     </nav>
   </header>
 
   <main id="contenido" tabindex="-1">
     <p id="status" class="status" role="status" aria-live="polite"></p>
-    <p id="error" class="error" role="alert" hidden></p>
+    <div id="error" class="error" role="alert" hidden>
+      <p id="error-text"></p>
+      <ul id="error-list"></ul>
+    </div>
+
+    <section id="onboarding" class="onboarding" aria-labelledby="onboarding-title" hidden>
+      <h2 id="onboarding-title">Primeros pasos</h2>
+      <ol>
+        <li>Revisá la raíz vigilada en <a href="#configuracion">Configuración</a>.</li>
+        <li>Pulsá <strong>Planificar</strong> y mirá qué se movería y adónde.</li>
+        <li>Confirmá. Nada se borra: lo dudoso va a <code>Revisar/</code> y todo se puede deshacer.</li>
+      </ol>
+      <p class="muted">Para que FileKeeper clasifique sola las descargas nuevas, arrancá con <code>filekeeper start</code>.</p>
+    </section>
 
     <section id="bandeja" aria-labelledby="bandeja-title">
       <h2 id="bandeja-title">Bandeja</h2>
       <p class="muted">Raíz vigilada: <code id="watch-root">…</code></p>
 
       <div class="actions">
+        <label class="check">
+          <input id="plan-recursive" type="checkbox">
+          Incluir subcarpetas
+        </label>
         <button id="plan-button" type="button" class="primary">Planificar</button>
       </div>
+      <p id="folders-note" class="muted" hidden></p>
 
       <div id="confirmation" class="confirmation" hidden>
         <h3 id="confirm-title" tabindex="-1">Confirmar el plan</h3>
@@ -44,9 +69,11 @@
 
       <div id="plan-problems" class="problems" hidden>
         <h3>Problemas del plan</h3>
+        <p class="muted">Los archivos con problemas no se mueven; el resto sí se puede aplicar.</p>
         <ul id="problems-list"></ul>
       </div>
 
+      <p id="plan-limit" class="muted" hidden></p>
       <div id="plan-wrapper" class="table-wrapper" role="region" aria-labelledby="plan-caption" tabindex="0" hidden>
         <table>
           <caption id="plan-caption">Plan de organización</caption>
@@ -76,6 +103,7 @@
     <section id="historial" aria-labelledby="historial-title">
       <h2 id="historial-title">Historial</h2>
       <p class="muted">Cada movimiento queda en el journal y se puede deshacer.</p>
+      <p id="history-note" class="muted" hidden></p>
 
       <div id="history-wrapper" class="table-wrapper" role="region" aria-labelledby="history-caption" tabindex="0">
         <table>
@@ -94,6 +122,9 @@
         </table>
       </div>
       <p id="history-empty" class="muted" hidden>No hay operaciones todavía.</p>
+      <div class="actions">
+        <button id="history-more" type="button" hidden>Cargar más operaciones</button>
+      </div>
 
       <div id="operation-detail" hidden>
         <h3 id="detail-title" tabindex="-1">Detalle</h3>
@@ -116,6 +147,33 @@
           <button id="undo-button" type="button" class="danger">Deshacer</button>
         </div>
       </div>
+    </section>
+
+    <section id="configuracion" aria-labelledby="configuracion-title">
+      <h2 id="configuracion-title">Configuración</h2>
+      <form id="settings-form" class="settings">
+        <label for="root-input">Raíz vigilada</label>
+        <input id="root-input" name="downloads_root" type="text" autocomplete="off" spellcheck="false" required>
+        <label class="check">
+          <input id="recursive-input" type="checkbox">
+          Incluir subcarpetas por defecto
+        </label>
+        <div class="actions">
+          <button id="settings-save" type="submit" class="primary">Guardar configuración</button>
+        </div>
+        <p id="settings-note" class="muted"></p>
+      </form>
+
+      <h3>Reglas de clasificación</h3>
+      <p class="muted">Archivo: <code id="rules-path">…</code></p>
+      <p id="rules-error" class="error" hidden></p>
+      <div class="actions">
+        <button id="rules-copy" type="button">Copiar ejemplo de reglas</button>
+      </div>
+      <details>
+        <summary>Ver ejemplo de reglas</summary>
+        <pre id="rules-example"></pre>
+      </details>
     </section>
   </main>
 

@@ -215,18 +215,23 @@ pub fn get_operation(conn: &Connection, operation_id: i64) -> Result<Operation, 
 pub fn list_operations(
     conn: &Connection,
     limit: usize,
+    offset: usize,
     status: Option<&str>,
 ) -> Result<Vec<Operation>, JournalError> {
     let mut operations = Vec::new();
     {
         let mut stmt = match status {
-            Some(_) => conn
-                .prepare("SELECT * FROM operations WHERE status = ?1 ORDER BY id DESC LIMIT ?2")?,
-            None => conn.prepare("SELECT * FROM operations ORDER BY id DESC LIMIT ?1")?,
+            Some(_) => conn.prepare(
+                "SELECT * FROM operations WHERE status = ?1
+                 ORDER BY id DESC LIMIT ?2 OFFSET ?3",
+            )?,
+            None => conn.prepare("SELECT * FROM operations ORDER BY id DESC LIMIT ?1 OFFSET ?2")?,
         };
         let mut rows = match status {
-            Some(value) => stmt.query_map(params![value, limit as i64], map_operation)?,
-            None => stmt.query_map(params![limit as i64], map_operation)?,
+            Some(value) => {
+                stmt.query_map(params![value, limit as i64, offset as i64], map_operation)?
+            }
+            None => stmt.query_map(params![limit as i64, offset as i64], map_operation)?,
         };
         for row in rows.by_ref() {
             operations.push(row?);
@@ -864,6 +869,8 @@ mod tests {
             destination_root: None,
             review_root: None,
             rules_path: dir.path().join("rules.yaml"),
+            recursive: false,
+            settings_path: dir.path().join("settings.json"),
         };
         let destination = dir.path().join("destino.txt");
         fs::write(&destination, "x").unwrap();

@@ -7,7 +7,14 @@ const token =
 
 const statusEl = document.getElementById("status");
 const errorEl = document.getElementById("error");
+const errorText = document.getElementById("error-text");
+const errorList = document.getElementById("error-list");
+const watcherState = document.getElementById("watcher-state");
+const watcherDetail = document.getElementById("watcher-detail");
+const onboarding = document.getElementById("onboarding");
 const planButton = document.getElementById("plan-button");
+const planRecursive = document.getElementById("plan-recursive");
+const foldersNote = document.getElementById("folders-note");
 const confirmApply = document.getElementById("confirm-apply");
 const cancelApply = document.getElementById("cancel-apply");
 const confirmation = document.getElementById("confirmation");
@@ -15,6 +22,7 @@ const confirmTitle = document.getElementById("confirm-title");
 const confirmSummary = document.getElementById("confirm-summary");
 const planWrapper = document.getElementById("plan-wrapper");
 const planBody = document.getElementById("plan-body");
+const planLimit = document.getElementById("plan-limit");
 const problems = document.getElementById("plan-problems");
 const problemsList = document.getElementById("problems-list");
 const skippedDetails = document.getElementById("skipped-details");
@@ -24,24 +32,67 @@ const reviewSummary = document.getElementById("review-summary");
 const reviewList = document.getElementById("review-list");
 const historyWrapper = document.getElementById("history-wrapper");
 const historyEmpty = document.getElementById("history-empty");
+const historyNote = document.getElementById("history-note");
+const historyMore = document.getElementById("history-more");
 const operationsBody = document.getElementById("operations-body");
 const detail = document.getElementById("operation-detail");
 const detailTitle = document.getElementById("detail-title");
 const detailBody = document.getElementById("detail-body");
 const undoButton = document.getElementById("undo-button");
+const settingsForm = document.getElementById("settings-form");
+const settingsSave = document.getElementById("settings-save");
+const rootInput = document.getElementById("root-input");
+const recursiveInput = document.getElementById("recursive-input");
+const settingsNote = document.getElementById("settings-note");
+const rulesPath = document.getElementById("rules-path");
+const rulesError = document.getElementById("rules-error");
+const rulesExample = document.getElementById("rules-example");
+const rulesCopy = document.getElementById("rules-copy");
+
+const HISTORY_PAGE = 25;
+const PLAN_PREVIEW = 200;
 
 let currentPlan = null;
 let currentOperation = null;
+let reviewCount = 0;
+let historyCount = 0;
+let historyOffset = 0;
+let historyExhausted = false;
+let hasPlanned = false;
+let watcherKnown = false;
+let lastWatcherOperation = null;
 
 function setStatus(message) {
   statusEl.textContent = message;
   errorEl.hidden = true;
-  errorEl.textContent = "";
+  errorText.textContent = "";
+  errorText.hidden = true;
+  errorList.replaceChildren();
 }
 
-function setError(message) {
-  errorEl.textContent = message;
-  errorEl.hidden = false;
+function setError(message, items = []) {
+  errorText.textContent = message ?? "";
+  errorText.hidden = !message;
+  errorList.replaceChildren();
+  for (const item of items) {
+    errorList.append(el("li", typeof item === "string" ? item : String(item)));
+  }
+  errorEl.hidden = !message && items.length === 0;
+}
+
+function showError(error) {
+  if (Array.isArray(error?.problems) && error.problems.length > 0) {
+    setError(
+      error.message,
+      error.problems.map((problem) => `${problem.source}: ${problem.message}`),
+    );
+    return;
+  }
+  setError(error?.message ?? String(error));
+}
+
+function updateOnboarding() {
+  onboarding.hidden = hasPlanned || historyCount > 0 || reviewCount > 0;
 }
 
 function el(tag, text) {
@@ -67,11 +118,23 @@ function formatBytes(value) {
 }
 
 function formatDate(iso) {
+  if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat("es", {
     dateStyle: "short",
     timeStyle: "short",
+  }).format(date);
+}
+
+function formatTime(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("es", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
   }).format(date);
 }
 
@@ -112,12 +175,16 @@ async function api(method, path, body, auth = false) {
   if (!response.ok) {
     const detailValue = data.detail;
     let message = `Error ${response.status}`;
+    let problems = [];
     if (typeof detailValue === "string") {
       message = detailValue;
-    } else if (detailValue && typeof detailValue.message === "string") {
-      message = detailValue.message;
+    } else if (detailValue && typeof detailValue === "object") {
+      if (typeof detailValue.message === "string") message = detailValue.message;
+      if (Array.isArray(detailValue.problems)) problems = detailValue.problems;
     }
-    throw new Error(message);
+    const error = new Error(message);
+    error.problems = problems;
+    throw error;
   }
   return data;
 }
@@ -127,20 +194,69 @@ async function busy(button, action) {
   try {
     await action();
   } catch (error) {
-    setError(error?.message ?? String(error));
+    showError(error);
   } finally {
     button.disabled = false;
+  }
+}
+
+function renderWatcher(status) {
+  const watcher = status?.watcher ?? {};
+  let label = "Watcher apagado";
+  let detailText =
+    "Abrilo con filekeeper start para clasificar sola las descargas nuevas.";
+  let className = "badge off";
+
+  if (watcher.error) {
+    label = "Watcher con error";
+    detailText = watcher.error;
+    className = "badge err";
+  } else if (watcher.running) {
+    label = "Watcher activo";
+    className = "badge ok";
+    detailText = watcher.last_tick
+      ? `Última pasada ${formatTime(watcher.last_tick)}`
+      : "Iniciando…";
+    if (watcher.last_operation) {
+      detailText += ` · Operación #${watcher.last_operation}`;
+    }
+  } else if (watcher.lock_held) {
+    label = "Watcher activo";
+    className = "badge ok";
+    detailText = "Corriendo en otro proceso (filekeeper watch).";
+  }
+
+  if (watcherState.textContent !== label) watcherState.textContent = label;
+  watcherState.className = className;
+  watcherDetail.textContent = detailText;
+}
+
+async function refreshStatus() {
+  if (document.hidden) return;
+  const status = await api("GET", "/api/status");
+  renderWatcher(status);
+  const operation = status?.watcher?.last_operation ?? null;
+  const changed =
+    watcherKnown && operation !== null && operation !== lastWatcherOperation;
+  lastWatcherOperation = operation;
+  watcherKnown = true;
+  if (changed) {
+    await Promise.allSettled([refreshReview(), refreshHistory()]);
   }
 }
 
 function renderPlan(plan) {
   currentPlan = plan;
   planBody.replaceChildren();
+  hasPlanned = plan.items.length > 0;
+  updateOnboarding();
 
-  for (const item of plan.items) {
+  const preview = plan.items.slice(0, PLAN_PREVIEW);
+  for (const item of preview) {
     const row = document.createElement("tr");
     const name = el("th", basename(item.source));
     name.scope = "row";
+    name.title = item.source;
     row.append(name);
 
     const destination = document.createElement("td");
@@ -153,13 +269,18 @@ function renderPlan(plan) {
 
     const notes = [...(item.warnings ?? [])];
     if (item.duplicate_of) {
-      notes.push(`duplicado de ${basename(item.duplicate_of)}`);
+      notes.push(`duplicado de ${item.duplicate_of}`);
     }
     row.append(el("td", notes.length ? notes.join("; ") : "—"));
     planBody.append(row);
   }
 
   planWrapper.hidden = plan.items.length === 0;
+  planLimit.hidden = plan.items.length <= preview.length;
+  planLimit.textContent =
+    `Vista previa de ${preview.length} de ${plan.items.length} archivos. ` +
+    "El plan completo se aplica igual.";
+
   problemsList.replaceChildren();
   for (const problem of plan.problems) {
     const item = document.createElement("li");
@@ -179,87 +300,185 @@ function renderPlan(plan) {
   skippedDetails.hidden = plan.skipped.length === 0;
   skippedSummary.textContent = `${plan.skipped.length} archivos omitidos`;
 
-  if (plan.problems.length > 0) {
-    confirmation.hidden = true;
-    setStatus("El plan tiene problemas; corregilos antes de aplicar.");
-    return;
+  if (plan.folders_skipped > 0) {
+    foldersNote.textContent =
+      `${plan.folders_skipped} subcarpetas no se procesaron. ` +
+      'Marcá "Incluir subcarpetas" y volvé a planificar.';
+    foldersNote.hidden = false;
+  } else {
+    foldersNote.hidden = true;
   }
 
   if (plan.items.length === 0) {
     confirmation.hidden = true;
-    setStatus("No hay archivos para organizar.");
+    if (plan.problems.length > 0) {
+      setStatus("No hay movimientos posibles; revisá los problemas del plan.");
+    } else if (plan.folders_skipped > 0) {
+      setStatus("No hay archivos sueltos; las subcarpetas quedaron afuera.");
+    } else {
+      setStatus("No hay archivos para organizar.");
+    }
     return;
   }
 
-  confirmSummary.textContent = `Se moverán ${plan.items.length} archivos (${formatBytes(
+  let summary = `Se moverán ${plan.items.length} archivos (${formatBytes(
     plan.total_bytes,
-  )}). Revisá el plan antes de confirmar.`;
+  )}).`;
+  if (plan.problems.length > 0) {
+    summary += ` ${plan.problems.length} archivos con problemas quedan fuera.`;
+  }
+  if (plan.folders_skipped > 0) {
+    summary += ` ${plan.folders_skipped} subcarpetas quedan fuera.`;
+  }
+  confirmSummary.textContent = `${summary} Revisá el plan antes de confirmar.`;
   confirmation.hidden = false;
   confirmTitle.focus();
+
+  setStatus(
+    plan.problems.length > 0
+      ? `Plan listo con ${plan.problems.length} problemas: se moverán ${plan.items.length} archivos.`
+      : `Plan listo: ${plan.items.length} archivos, ${formatBytes(plan.total_bytes)}.`,
+  );
 }
 
 function clearPlan() {
   currentPlan = null;
   confirmation.hidden = true;
   planWrapper.hidden = true;
+  planLimit.hidden = true;
   planBody.replaceChildren();
   problems.hidden = true;
   problemsList.replaceChildren();
   skippedDetails.hidden = true;
   skippedList.replaceChildren();
+  foldersNote.hidden = true;
 }
 
 async function loadSettings() {
   const settings = await api("GET", "/api/settings");
   document.getElementById("watch-root").textContent = settings.downloads_root;
+  rootInput.value = settings.downloads_root;
+  recursiveInput.checked = Boolean(settings.recursive);
+  planRecursive.checked = Boolean(settings.recursive);
+  settingsNote.textContent = `Datos y token: ${settings.data_dir}`;
+}
+
+async function loadRules() {
+  const rules = await api("GET", "/api/rules");
+  rulesPath.textContent = rules.path;
+  rulesExample.textContent = rules.example ?? "";
+  if (rules.error) {
+    rulesError.textContent = `Reglas inválidas; se usan los defaults: ${rules.error}`;
+    rulesError.hidden = false;
+  } else {
+    rulesError.hidden = true;
+  }
+}
+
+async function acceptReview(file, button) {
+  await busy(button, async () => {
+    const result = await api(
+      "POST",
+      "/api/review/accept",
+      { path: file.path },
+      true,
+    );
+    setStatus(`Movido a ${result.destination}.`);
+    await Promise.allSettled([refreshReview(), refreshHistory()]);
+  });
+}
+
+async function copyText(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus(message);
+  } catch {
+    setError("No se pudo copiar al portapapeles.");
+  }
 }
 
 async function refreshReview() {
   const review = await api("GET", "/api/review");
   reviewList.replaceChildren();
-  if (review.files.length === 0) {
-    reviewList.append(el("li", "No hay archivos en revisión."));
-  }
+  reviewCount = review.files.length;
   for (const file of review.files) {
     const item = document.createElement("li");
     item.append(el("strong", file.folder || "Revisar"));
-    item.append(document.createTextNode(" "));
-    item.append(el("code", file.path));
-    item.append(document.createTextNode(` · ${formatBytes(file.size)}`));
+    const path = el("code", file.path);
+    path.className = "review-path";
+    item.append(path);
+    item.append(el("span", `${formatBytes(file.size)} · movido por reglas`));
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const accept = el("button", "Mover a Clasificado");
+    accept.type = "button";
+    accept.addEventListener("click", () => acceptReview(file, accept));
+    const copy = el("button", "Copiar ruta");
+    copy.type = "button";
+    copy.addEventListener("click", () => copyText(file.path, "Ruta copiada."));
+    actions.append(accept, copy);
+    item.append(actions);
     reviewList.append(item);
   }
-  reviewSummary.textContent = `${review.files.length} archivos en revisión.`;
+
+  if (reviewCount === 0) {
+    reviewSummary.textContent = "No hay archivos en revisión.";
+  } else {
+    reviewSummary.textContent =
+      `${reviewCount} archivos en revisión. ` +
+      "Podés moverlos a Clasificado o copiar su ruta; nada se borra.";
+  }
+  updateOnboarding();
 }
 
-async function refreshHistory() {
-  const operations = await api("GET", "/api/operations?limit=50");
-  operationsBody.replaceChildren();
-  historyWrapper.hidden = operations.length === 0;
-  historyEmpty.hidden = operations.length > 0;
+function appendOperation(operation) {
+  const row = document.createElement("tr");
+  const id = el("th", `#${operation.id}`);
+  id.scope = "row";
+  row.append(id);
+  row.append(el("td", operation.kind));
+  row.append(el("td", statusLabel(operation.status)));
+  row.append(el("td", formatDate(operation.created_at)));
+  row.append(el("td", operation.note ?? "—"));
 
-  for (const operation of operations) {
-    const row = document.createElement("tr");
-    const id = el("th", `#${operation.id}`);
-    id.scope = "row";
-    row.append(id);
-    row.append(el("td", operation.kind));
-    row.append(el("td", statusLabel(operation.status)));
-    row.append(el("td", formatDate(operation.created_at)));
-    row.append(el("td", operation.note ?? "—"));
+  const cell = document.createElement("td");
+  const button = el("button", "Ver");
+  button.type = "button";
+  button.setAttribute("aria-label", `Ver operación ${operation.id}`);
+  button.addEventListener("click", () => {
+    showOperation(operation.id).catch(showError);
+  });
+  cell.append(button);
+  row.append(cell);
+  operationsBody.append(row);
+}
 
-    const cell = document.createElement("td");
-    const button = el("button", "Ver");
-    button.type = "button";
-    button.setAttribute("aria-label", `Ver operación ${operation.id}`);
-    button.addEventListener("click", () => {
-      showOperation(operation.id).catch((error) =>
-        setError(error?.message ?? String(error)),
-      );
-    });
-    cell.append(button);
-    row.append(cell);
-    operationsBody.append(row);
+async function refreshHistory({ reset = true } = {}) {
+  if (reset) {
+    historyOffset = 0;
+    historyExhausted = false;
+    operationsBody.replaceChildren();
   }
+  if (historyExhausted) return;
+
+  const operations = await api(
+    "GET",
+    `/api/operations?limit=${HISTORY_PAGE}&offset=${historyOffset}`,
+  );
+  for (const operation of operations) appendOperation(operation);
+  historyOffset += operations.length;
+  historyCount = historyOffset;
+  historyExhausted = operations.length < HISTORY_PAGE;
+
+  historyWrapper.hidden = historyCount === 0;
+  historyEmpty.hidden = historyCount > 0;
+  historyNote.hidden = historyCount === 0;
+  historyNote.textContent = historyExhausted
+    ? `Mostrando las ${historyCount} operaciones registradas.`
+    : `Mostrando las ${historyCount} operaciones más recientes.`;
+  historyMore.hidden = historyExhausted;
+  updateOnboarding();
 }
 
 async function showOperation(operationId) {
@@ -272,6 +491,7 @@ async function showOperation(operationId) {
     const row = document.createElement("tr");
     const name = el("th", basename(item.source));
     name.scope = "row";
+    name.title = item.source;
     row.append(name);
 
     const destination = document.createElement("td");
@@ -313,9 +533,8 @@ async function undoCurrent() {
     );
     if (result.errors.length > 0) {
       setError(
-        result.errors
-          .map((error) => `${error.source}: ${error.message}`)
-          .join(" | "),
+        `${result.errors.length} archivos no se pudieron deshacer:`,
+        result.errors.map((error) => `${error.source}: ${error.message}`),
       );
     }
     await refreshHistory();
@@ -326,42 +545,53 @@ async function undoCurrent() {
 planButton.addEventListener("click", () => {
   busy(planButton, async () => {
     setStatus("Planificando…");
-    const plan = await api("POST", "/api/organize/plan", {}, true);
+    const plan = await api(
+      "POST",
+      "/api/organize/plan",
+      { recursive: planRecursive.checked },
+      true,
+    );
     renderPlan(plan);
-    if (plan.problems.length === 0 && plan.items.length > 0) {
-      setStatus(
-        `Plan listo: ${plan.items.length} archivos, ${formatBytes(plan.total_bytes)}.`,
-      );
-    }
-  }).catch((error) => setError(error?.message ?? String(error)));
+  });
 });
 
 confirmApply.addEventListener("click", () => {
   if (!currentPlan) return;
+  const planItems = currentPlan.items.map((item) => ({
+    source: item.source,
+    destination: item.destination,
+    sha256: item.sha256 ?? null,
+    size: item.size,
+  }));
   busy(confirmApply, async () => {
-    setStatus("Aplicando…");
+    setStatus("Aplicando el plan mostrado… esto puede tardar si hay muchos archivos.");
     const result = await api(
       "POST",
       "/api/organize/apply",
-      { confirm: true },
+      { confirm: true, items: planItems },
       true,
     );
     let message = `Operación ${result.operation_id}: ${result.applied} movidos, ${result.failed} fallidos.`;
     if (result.pending_delete > 0) {
       message += ` ${result.pending_delete} con borrado pendiente.`;
     }
+    if ((result.problems ?? []).length > 0) {
+      message += ` ${result.problems.length} quedaron fuera por problemas.`;
+    }
     setStatus(message);
-    if (result.errors.length > 0) {
-      setError(
-        result.errors
-          .map((error) => `${error.source}: ${error.message}`)
-          .join(" | "),
-      );
+    const details = [
+      ...(result.problems ?? []).map(
+        (problem) => `${problem.source}: ${problem.message}`,
+      ),
+      ...result.errors.map((error) => `${error.source}: ${error.message}`),
+    ];
+    if (details.length > 0) {
+      setError("Algunos archivos no se movieron:", details);
     }
     clearPlan();
-    await Promise.allSettled([refreshReview(), refreshHistory()]);
+    await Promise.allSettled([refreshReview(), refreshHistory(), refreshStatus()]);
     planButton.focus();
-  }).catch((error) => setError(error?.message ?? String(error)));
+  });
 });
 
 cancelApply.addEventListener("click", () => {
@@ -371,20 +601,74 @@ cancelApply.addEventListener("click", () => {
 });
 
 undoButton.addEventListener("click", () => {
-  undoCurrent().catch((error) => setError(error?.message ?? String(error)));
+  undoCurrent().catch(showError);
+});
+
+historyMore.addEventListener("click", () => {
+  busy(historyMore, () => refreshHistory({ reset: false }));
+});
+
+settingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  busy(settingsSave, async () => {
+    const saved = await api(
+      "PUT",
+      "/api/settings",
+      {
+        downloads_root: rootInput.value.trim(),
+        recursive: recursiveInput.checked,
+      },
+      true,
+    );
+    document.getElementById("watch-root").textContent = saved.downloads_root;
+    rootInput.value = saved.downloads_root;
+    recursiveInput.checked = Boolean(saved.recursive);
+    planRecursive.checked = Boolean(saved.recursive);
+    clearPlan();
+    setStatus("Configuración guardada.");
+    await Promise.allSettled([refreshReview(), refreshStatus()]);
+  });
+});
+
+rulesCopy.addEventListener("click", () => {
+  if (!rulesExample.textContent) {
+    setError("El ejemplo de reglas todavía no se cargó.");
+    return;
+  }
+  copyText(rulesExample.textContent, "Ejemplo de reglas copiado.");
 });
 
 async function load() {
   const results = await Promise.allSettled([
     loadSettings(),
+    loadRules(),
     refreshReview(),
     refreshHistory(),
+    refreshStatus(),
   ]);
+  const messages = new Set();
   for (const result of results) {
     if (result.status === "rejected") {
-      setError(result.reason?.message ?? String(result.reason));
+      messages.add(result.reason?.message ?? String(result.reason));
     }
+  }
+  if (messages.size > 0) {
+    setError([...messages].join(" · "));
   }
 }
 
+function markApiUnreachable() {
+  if (watcherState.textContent !== "API sin respuesta") {
+    watcherState.textContent = "API sin respuesta";
+    watcherState.className = "badge err";
+  }
+  watcherDetail.textContent = "¿Sigue corriendo filekeeper start?";
+}
+
 load();
+window.setInterval(() => {
+  refreshStatus().catch(markApiUnreachable);
+}, 4000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshStatus().catch(markApiUnreachable);
+});

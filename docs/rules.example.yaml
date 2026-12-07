@@ -1,0 +1,37 @@
+# Ejemplo de reglas de FileKeeper. Copialo a data/rules.yaml y editalo.
+# Si el archivo no existe se usan los defaults; si es inválido, la app avisa y
+# arranca con los defaults.
+
+categories:
+  ejecutables: [".exe", ".msi", ".msix", ".appx"]
+  documentos:
+    [".pdf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt",
+     ".pptx", ".odp", ".txt", ".md", ".rtf", ".csv", ".docm", ".xlsm",
+     ".pptm", ".dotm", ".xlam"]
+  imagenes:
+    [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+     ".svg", ".heic", ".avif"]
+  video: [".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v"]
+  audio: [".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".wma"]
+  comprimidos: [".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz", ".tgz"]
+  codigo:
+    [".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json", ".yaml",
+     ".yml", ".toml", ".ini", ".rs", ".go", ".java", ".kt", ".c", ".cpp",
+     ".h", ".hpp", ".cs", ".rb", ".php", ".sql", ".sh", ".ps1"]
+  discos: [".iso", ".img", ".vhd", ".vhdx"]
+  fuentes: [".ttf", ".otf", ".woff", ".woff2"]
+
+# Extensiones que ejecutan código (marca "ejecutable").
+executables:
+  [".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".pif",
+   ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".ps1"]
+
+# Documentos con macros (marca "macro").
+macros: [".docm", ".xlsm", ".pptm", ".dotm", ".xlam"]
+
+# Marcas que mandan el archivo a Revisar/Sospechosos.
+suspicious_flags: ["doble_extension", "macro"]
+
+# Descargas en curso: se omiten siempre.
+ignored_suffixes:
+  [".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload"]

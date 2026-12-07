@@ -20,12 +20,12 @@ servida por la misma API.
 | `core/rules` | Clasificar por extensión y marcar riesgos | Implementado, v1 por extensión |
 | `core/hashing` | SHA-256 en streaming, con detección de archivos que cambian | Implementado |
 | `core/duplicates` | Agrupar por tamaño y confirmar duplicados por SHA-256 | Implementado |
-| `core/safe_ops` | Planificar, validar y aplicar movimientos; nunca sobrescribir | Implementado, sin API de escritura todavía |
+| `core/safe_ops` | Planificar, validar y aplicar movimientos; nunca sobrescribir | Implementado; expuesto por CLI y API |
 | `core/journal` | Persistir operaciones, items y escaneos en SQLite | Implementado con reconciliación al abrir |
-| `modules/downloads` | Organize manual: clasificación, riesgo, duplicados y colisiones. Sin watcher ni descompresión | Implementado el comando manual |
+| `modules/downloads` | Organize manual y watcher: clasificación, riesgo, duplicados y colisiones. Sin descompresión | Implementado |
 | `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte, dry-run | Pendiente |
 | `api` | Axum local: journal, escritura autenticada y UI | Implementado |
-| `frontend` | UI local en HTML/JS sin build | Implementado (Bandeja e Historial) |
+| `frontend` | UI local en HTML/JS sin build | Implementado (Bandeja, Historial y Configuración) |
 
 ## 3. Flujo de Bandeja (idea 28)
 
@@ -185,7 +185,7 @@ entre hilos.
 - UI: HTML/JS sin build, servida por la API. Migrar a un framework solo si la
   UI crece más allá de Bandeja e Historial.
 - Empaquetado: instalador o `.exe` único. El crate ya compila con `cargo build
-  --release`; falta el arranque conjunto de `serve` y `watch`.
+  --release`; `start` corre API y watcher juntos.
 - Hash: bajo demanda vs. background. Implementado bajo demanda con cache en
   memoria para duplicados.
 - Cuarentena: carpeta propia con retención vs. Papelera de Windows. Implementado

@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use axum::extract::{Path as AxumPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -11,20 +12,26 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use fs4::fs_std::FileExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::config::Settings;
-use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, scan};
+use crate::config::{Settings, write_settings_file};
+use crate::core::inventory::{DEFAULT_SKIP_DIRS, FileEntry, is_link_like, scan};
 use crate::core::journal::{self, JournalError};
-use crate::core::safe_ops::{ApplyResult, PlanProblem, SafeOpsError, apply_plan, undo_operation};
-use crate::modules::downloads::organize::{
-    OrganizeConfig, OrganizeError, OrganizePlan, keeper_map, plan_organize,
+use crate::core::safe_ops::{
+    ApplyResult, MoveRequest, Plan, PlanProblem, SafeOpsError, apply_plan, is_within, plan_moves,
+    strip_verbatim, undo_operation,
 };
+use crate::modules::downloads::organize::{
+    OrganizeConfig, OrganizeError, OrganizePlan, entry_for, keeper_map, plan_organize,
+};
+use crate::modules::downloads::watcher::{self, WatcherError, WatcherStatus};
 
 const INDEX_HTML: &str = include_str!("../frontend/index.html");
 const APP_JS: &str = include_str!("../frontend/app.js");
 const STYLE_CSS: &str = include_str!("../frontend/style.css");
+const RULES_EXAMPLE: &str = include_str!("../docs/rules.example.yaml");
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -117,9 +124,7 @@ impl From<OrganizeError> for ApiError {
                         StatusCode::BAD_REQUEST
                     }
                     OrganizeError::NotFound(_) => StatusCode::NOT_FOUND,
-                    OrganizeError::Io { .. } | OrganizeError::Rules(_) => {
-                        StatusCode::INTERNAL_SERVER_ERROR
-                    }
+                    OrganizeError::Io { .. } => StatusCode::INTERNAL_SERVER_ERROR,
                     OrganizeError::SafeOps(_) => unreachable!(),
                 };
                 Self::new(status, other.to_string())
@@ -130,8 +135,9 @@ impl From<OrganizeError> for ApiError {
 
 struct AppState {
     settings: Settings,
-    organize: OrganizeConfig,
+    organize: Arc<RwLock<OrganizeConfig>>,
     token: String,
+    watcher: Arc<Mutex<WatcherStatus>>,
 }
 
 impl AppState {
@@ -146,58 +152,142 @@ impl AppState {
     }
 }
 
+fn current_config(state: &AppState) -> OrganizeConfig {
+    state
+        .organize
+        .read()
+        .map(|guard| guard.clone())
+        .unwrap_or_else(|poisoned| poisoned.into_inner().clone())
+}
+
 #[derive(Debug, Deserialize)]
 struct OrganizeRequest {
     path: Option<String>,
-    #[serde(default)]
-    recursive: bool,
+    recursive: Option<bool>,
     #[serde(default = "default_true")]
     include_archive: bool,
     #[serde(default)]
     confirm: bool,
+    /// Plan exacto que el usuario vio en la UI. Si falta, se re-planifica.
+    items: Option<Vec<RequestedMove>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RequestedMove {
+    source: String,
+    destination: String,
+    sha256: Option<String>,
+    size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
 struct OperationsQuery {
     limit: Option<u32>,
+    offset: Option<u32>,
     status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SettingsRequest {
+    downloads_root: String,
+    recursive: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReviewRequest {
+    path: String,
 }
 
 fn default_true() -> bool {
     true
 }
 
+fn env_locked(name: &str) -> bool {
+    std::env::var_os(name).is_some()
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    is_within(left, std::slice::from_ref(&right.to_path_buf()))
+        && is_within(right, std::slice::from_ref(&left.to_path_buf()))
+}
+
 pub fn build_app(settings: Settings) -> Result<Router, ApiError> {
-    let organize = OrganizeConfig::from_settings(&settings, None)?;
+    Ok(router(build_state(settings)?))
+}
+
+fn build_state(settings: Settings) -> Result<Arc<AppState>, ApiError> {
+    let organize = OrganizeConfig::from_settings(&settings, None);
     let token = load_or_create_token(&settings.data_dir.join("token"))?;
     let startup = journal::open_journal(&settings)?;
     drop(startup);
 
-    let state = Arc::new(AppState {
+    Ok(Arc::new(AppState {
         settings,
-        organize,
+        organize: Arc::new(RwLock::new(organize)),
         token,
-    });
+        watcher: Arc::new(Mutex::new(WatcherStatus::default())),
+    }))
+}
 
-    Ok(Router::new()
+fn router(state: Arc<AppState>) -> Router {
+    Router::new()
         .route("/", get(index))
         .route("/static/app.js", get(app_js))
         .route("/static/style.css", get(style_css))
         .route("/health", get(health))
-        .route("/api/settings", get(api_settings))
+        .route("/api/status", get(api_status))
+        .route("/api/settings", get(api_settings).put(update_settings))
+        .route("/api/rules", get(api_rules))
         .route("/api/operations", get(list_operations))
         .route("/api/operations/{id}", get(get_operation))
         .route("/api/review", get(review))
+        .route("/api/review/accept", post(review_accept))
         .route("/api/organize/plan", post(organize_plan))
         .route("/api/organize/apply", post(organize_apply))
         .route("/api/operations/{id}/undo", post(operation_undo))
         .layer(middleware::from_fn(validate_host))
-        .with_state(state))
+        .with_state(state)
 }
 
 pub async fn serve(settings: Settings, port: u16) -> Result<(), ApiError> {
+    serve_with(settings, port, false).await
+}
+
+pub async fn serve_with_watcher(settings: Settings, port: u16) -> Result<(), ApiError> {
+    serve_with(settings, port, true).await
+}
+
+async fn serve_with(settings: Settings, port: u16, with_watcher: bool) -> Result<(), ApiError> {
     let token_path = settings.data_dir.join("token");
-    let app = build_app(settings)?;
+    let state = build_state(settings)?;
+
+    if with_watcher {
+        let watcher_settings = state.settings.clone();
+        let watcher_config = state.organize.clone();
+        let watcher_status = state.watcher.clone();
+        std::thread::spawn(move || {
+            let status = watcher_status.clone();
+            if let Err(error) = watcher::run(
+                &watcher_settings,
+                watcher_config,
+                false,
+                3,
+                Duration::from_secs(2),
+                status.clone(),
+            ) {
+                let mut current = status
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                current.running = false;
+                current.error = match error {
+                    WatcherError::AlreadyRunning(_) => None,
+                    other => Some(other.to_string()),
+                };
+            }
+        });
+    }
+
+    let app = router(state);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|error| {
@@ -206,6 +296,11 @@ pub async fn serve(settings: Settings, port: u16) -> Result<(), ApiError> {
 
     println!("FileKeeper en http://127.0.0.1:{port}");
     println!("Token local: {}", token_path.display());
+    if with_watcher {
+        println!("Watcher activo sobre Descargas.");
+    } else {
+        println!("Watcher apagado: usá `filekeeper start` o `filekeeper watch`.");
+    }
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
@@ -260,13 +355,129 @@ fn static_text(content_type: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, content_type)], body).into_response()
 }
 
-async fn api_settings(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!({
+fn settings_json(settings: &Settings, config: &OrganizeConfig) -> Value {
+    json!({
         "app": "FileKeeper",
-        "downloads_root": state.organize.watch_root.to_string_lossy(),
-        "destination_root": state.organize.destination_root.to_string_lossy(),
-        "review_root": state.organize.review_root.to_string_lossy(),
-        "data_dir": state.settings.data_dir.to_string_lossy(),
+        "downloads_root": config.watch_root.to_string_lossy(),
+        "destination_root": config.destination_root.to_string_lossy(),
+        "review_root": config.review_root.to_string_lossy(),
+        "data_dir": settings.data_dir.to_string_lossy(),
+        "recursive": config.recursive,
+        "rules_path": settings.rules_path.to_string_lossy(),
+        "settings_path": settings.settings_path.to_string_lossy(),
+        "rules_error": config.rules_error,
+    })
+}
+
+fn watcher_json(status: &WatcherStatus, lock_held: bool) -> Value {
+    json!({
+        "running": status.running,
+        "lock_held": lock_held,
+        "started_at": status.started_at,
+        "last_tick": status.last_tick,
+        "last_operation": status.last_operation,
+        "error": status.error,
+    })
+}
+
+/// Si otro proceso (`watch`) tiene el lock, la UI debe mostrarlo activo aunque
+/// este proceso sea solo `serve`.
+fn watcher_lock_held(data_dir: &Path) -> bool {
+    let path = data_dir.join("watcher.lock");
+    let Ok(file) = fs::OpenOptions::new().read(true).write(true).open(path) else {
+        return false;
+    };
+    match file.try_lock_exclusive() {
+        Ok(acquired) => {
+            if acquired {
+                let _ = FileExt::unlock(&file);
+            }
+            !acquired
+        }
+        Err(_) => false,
+    }
+}
+
+async fn api_settings(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let config = current_config(&state);
+    Json(settings_json(&state.settings, &config))
+}
+
+async fn api_status(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let config = current_config(&state);
+    let status = state
+        .watcher
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+    let lock_held = watcher_lock_held(&state.settings.data_dir);
+    Json(json!({
+        "watcher": watcher_json(&status, lock_held),
+        "rules_error": config.rules_error,
+        "recursive": config.recursive,
+    }))
+}
+
+async fn update_settings(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<SettingsRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    let root = PathBuf::from(&body.downloads_root);
+    if !root.is_dir() {
+        return Err(ApiError::bad_request(format!(
+            "La raíz {} no existe o no es una carpeta",
+            root.display()
+        )));
+    }
+    let root = fs::canonicalize(&root)
+        .map_err(|error| ApiError::bad_request(format!("No se pudo resolver la raíz: {error}")))?;
+    let root = strip_verbatim(&root);
+
+    let current = current_config(&state);
+    if env_locked("FILEKEEPER_DOWNLOADS_ROOT") && !same_path(&root, &current.watch_root) {
+        return Err(ApiError::bad_request(
+            "La raíz está fijada por FILEKEEPER_DOWNLOADS_ROOT. \
+             Quitá esa variable de entorno para cambiarla desde la UI.",
+        ));
+    }
+    if env_locked("FILEKEEPER_RECURSIVE") && body.recursive != current.recursive {
+        return Err(ApiError::bad_request(
+            "El modo recursivo está fijado por FILEKEEPER_RECURSIVE. \
+             Quitá esa variable de entorno para cambiarlo desde la UI.",
+        ));
+    }
+
+    let mut updated = state.settings.clone();
+    updated.downloads_root = root.clone();
+    updated.recursive = body.recursive;
+    let config = OrganizeConfig::from_settings(&updated, None);
+    let mut organize = state
+        .organize
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    write_settings_file(&state.settings.settings_path, &root, body.recursive)
+        .map_err(ApiError::from_io)?;
+    *organize = config.clone();
+    drop(organize);
+
+    Ok(Json(settings_json(&state.settings, &config)))
+}
+
+async fn api_rules(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let config = current_config(&state);
+    Json(json!({
+        "path": state.settings.rules_path.to_string_lossy(),
+        "current": {
+            "categories": config.rules.categories,
+            "executables": config.rules.executables,
+            "macros": config.rules.macros,
+            "suspicious_flags": config.rules.suspicious_flags,
+            "ignored_suffixes": config.rules.ignored_suffixes,
+        },
+        "example": RULES_EXAMPLE,
+        "error": config.rules_error,
     }))
 }
 
@@ -276,7 +487,8 @@ async fn list_operations(
 ) -> Result<Json<Value>, ApiError> {
     let conn = journal::connect(&state.settings.db_path)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 500) as usize;
-    let operations = journal::list_operations(&conn, limit, query.status.as_deref())?;
+    let offset = query.offset.unwrap_or(0) as usize;
+    let operations = journal::list_operations(&conn, limit, offset, query.status.as_deref())?;
     Ok(Json(json!(
         operations.iter().map(operation_json).collect::<Vec<_>>()
     )))
@@ -295,7 +507,8 @@ async fn get_operation(
 }
 
 async fn review(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
-    let root = &state.organize.review_root;
+    let config = current_config(&state);
+    let root = &config.review_root;
     let entries = if root.is_dir() {
         scan(root, DEFAULT_SKIP_DIRS).map_err(|error| ApiError::internal(error.to_string()))?
     } else {
@@ -324,6 +537,57 @@ async fn review(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiEr
     })))
 }
 
+async fn review_accept(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<ReviewRequest>,
+) -> Result<Json<Value>, ApiError> {
+    state.check_token(&headers)?;
+    let config = current_config(&state);
+    let path = fs::canonicalize(&body.path)
+        .map_err(|error| ApiError::bad_request(format!("No existe: {error}")))?;
+    let path = strip_verbatim(&path);
+    let review_root = fs::canonicalize(&config.review_root)
+        .map_err(|error| ApiError::bad_request(format!("No existe la carpeta Revisar: {error}")))?;
+    if !is_within(&path, std::slice::from_ref(&review_root)) {
+        return Err(ApiError::bad_request("La ruta no está dentro de Revisar"));
+    }
+    if is_link_like(&path) {
+        return Err(ApiError::bad_request("La ruta es un link"));
+    }
+    let entry = entry_for(&path);
+    let destination = config.accept_destination(&entry);
+    let plan = plan_moves(
+        &[MoveRequest {
+            source: path.clone(),
+            destination,
+            sha256: None,
+        }],
+        &config.allowed_roots(),
+        false,
+    )?;
+    if !plan.problems.is_empty() {
+        return Err(ApiError::with_problems(
+            "no se puede mover el archivo",
+            json!(plan.problems.iter().map(problem_json).collect::<Vec<_>>()),
+        ));
+    }
+    if plan.items.is_empty() {
+        return Err(ApiError::bad_request("el plan quedó vacío"));
+    }
+
+    let mut conn = journal::open_journal(&state.settings)?;
+    let result = apply_plan(
+        &mut conn,
+        &plan,
+        "review-accept",
+        Some(&format!("review accept {}", path.display())),
+    )?;
+    let mut payload = apply_json(&result);
+    payload["destination"] = json!(plan.items[0].destination.to_string_lossy());
+    Ok(Json(payload))
+}
+
 async fn organize_plan(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -331,7 +595,8 @@ async fn organize_plan(
 ) -> Result<Json<Value>, ApiError> {
     state.check_token(&headers)?;
     let snapshot = plan_for(&state, &body)?;
-    Ok(Json(plan_payload(&snapshot, &state.organize)))
+    let config = current_config(&state);
+    Ok(Json(plan_payload(&snapshot, &config)))
 }
 
 async fn organize_apply(
@@ -346,27 +611,74 @@ async fn organize_apply(
         ));
     }
 
-    let snapshot = plan_for(&state, &body)?;
-    if !snapshot.plan.ok() {
-        return Err(ApiError::with_problems(
-            "el plan tiene problemas",
-            json!(
-                snapshot
-                    .plan
-                    .problems
-                    .iter()
-                    .map(problem_json)
-                    .collect::<Vec<_>>()
-            ),
-        ));
-    }
-    if snapshot.plan.items.is_empty() {
-        return Err(ApiError::bad_request("no hay archivos para organizar"));
-    }
+    let config = current_config(&state);
+    let plan = match body.items.as_deref() {
+        Some(items) => {
+            if items.is_empty() {
+                return Err(ApiError::bad_request("el plan no tiene archivos"));
+            }
+            let mut requests = Vec::with_capacity(items.len());
+            for item in items {
+                if let Some(expected_size) = item.size {
+                    if let Ok(metadata) = fs::metadata(&item.source) {
+                        if metadata.len() != expected_size {
+                            return Err(ApiError::new(
+                                StatusCode::CONFLICT,
+                                format!(
+                                    "{} cambió de tamaño desde que se planificó; volvé a planificar.",
+                                    item.source
+                                ),
+                            ));
+                        }
+                    }
+                }
+                requests.push(MoveRequest {
+                    source: PathBuf::from(&item.source),
+                    destination: PathBuf::from(&item.destination),
+                    sha256: item.sha256.clone(),
+                });
+            }
+            let plan = plan_moves(&requests, &config.allowed_roots(), false)?;
+            if !plan.problems.is_empty() {
+                return Err(ApiError::with_problems(
+                    "el plan tiene problemas",
+                    json!(plan.problems.iter().map(problem_json).collect::<Vec<_>>()),
+                ));
+            }
+            if plan.items.is_empty() {
+                return Err(ApiError::bad_request("no hay archivos para organizar"));
+            }
+            plan
+        }
+        None => {
+            let snapshot = plan_for(&state, &body)?;
+            if !snapshot.plan.problems.is_empty() {
+                return Err(ApiError::with_problems(
+                    "el plan tiene problemas",
+                    json!(
+                        snapshot
+                            .plan
+                            .problems
+                            .iter()
+                            .map(problem_json)
+                            .collect::<Vec<_>>()
+                    ),
+                ));
+            }
+            if snapshot.plan.items.is_empty() {
+                return Err(ApiError::bad_request("no hay archivos para organizar"));
+            }
+            Plan {
+                items: snapshot.plan.items.clone(),
+                problems: Vec::new(),
+                allowed_roots: snapshot.plan.allowed_roots.clone(),
+            }
+        }
+    };
 
     let mut conn = journal::open_journal(&state.settings)?;
-    let note = format!("api organize {}", state.organize.watch_root.display());
-    let result = apply_plan(&mut conn, &snapshot.plan, "organize", Some(&note))?;
+    let note = format!("api organize {}", config.watch_root.display());
+    let result = apply_plan(&mut conn, &plan, "organize", Some(&note))?;
     Ok(Json(apply_json(&result)))
 }
 
@@ -377,7 +689,8 @@ async fn operation_undo(
 ) -> Result<Json<Value>, ApiError> {
     state.check_token(&headers)?;
     let conn = journal::open_journal(&state.settings)?;
-    let result = undo_operation(&conn, operation_id, &state.organize.allowed_roots())?;
+    let config = current_config(&state);
+    let result = undo_operation(&conn, operation_id, &config.allowed_roots())?;
     Ok(Json(json!({
         "operation_id": result.operation_id,
         "undone": result.undone,
@@ -390,18 +703,20 @@ async fn operation_undo(
 }
 
 fn plan_for(state: &AppState, body: &OrganizeRequest) -> Result<OrganizePlan, ApiError> {
+    let config = current_config(state);
     let path = body
         .path
         .as_ref()
         .map(PathBuf::from)
-        .unwrap_or_else(|| state.organize.watch_root.clone());
+        .unwrap_or_else(|| config.watch_root.clone());
+    let recursive = body.recursive.unwrap_or(config.recursive);
     let empty: Vec<FileEntry> = Vec::new();
     let archive = if body.include_archive {
         None
     } else {
         Some(empty.as_slice())
     };
-    plan_organize(&path, &state.organize, body.recursive, archive, None).map_err(ApiError::from)
+    plan_organize(&path, &config, recursive, archive, None).map_err(ApiError::from)
 }
 
 fn plan_payload(snapshot: &OrganizePlan, config: &OrganizeConfig) -> Value {
@@ -436,6 +751,8 @@ fn plan_payload(snapshot: &OrganizePlan, config: &OrganizeConfig) -> Value {
 
     json!({
         "root": config.watch_root.to_string_lossy(),
+        "recursive": snapshot.recursive,
+        "folders_skipped": snapshot.folders_skipped,
         "items": items,
         "problems": snapshot.plan.problems.iter().map(problem_json).collect::<Vec<_>>(),
         "skipped": snapshot.skipped.iter().map(|skipped| json!({

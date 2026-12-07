@@ -891,7 +891,7 @@ fn drive(path: &Path) -> String {
 }
 
 /// `fs::canonicalize` devuelve rutas verbatim (`\\?\C:\...`) en Windows.
-fn strip_verbatim(path: &Path) -> PathBuf {
+pub(crate) fn strip_verbatim(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{rest}"))
@@ -1237,7 +1237,7 @@ mod tests {
         assert!(matches!(error, SafeOpsError::PlanRejected(_)));
         assert!(good.exists());
         assert!(
-            journal::list_operations(&conn, 50, None)
+            journal::list_operations(&conn, 50, 0, None)
                 .unwrap()
                 .is_empty()
         );
