@@ -134,7 +134,7 @@ pub enum SafeOpsError {
 pub fn canonical_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
     roots
         .iter()
-        .map(|root| fs::canonicalize(root).unwrap_or_else(|_| absolute(root)))
+        .map(|root| canonicalize_lenient(root).unwrap_or_else(|| absolute(root)))
         .collect()
 }
 
@@ -526,15 +526,16 @@ fn register_extraction(
     output: &Path,
     rules: &Rules,
 ) -> Result<(), SafeOpsError> {
-    journal::add_unpack_output(conn, operation_id, archive, output)?;
-    let entries = scan(output, &[])
+    let output = fs::canonicalize(output).unwrap_or_else(|_| absolute(output));
+    journal::add_unpack_output(conn, operation_id, archive, &output)?;
+    let entries = scan(&output, &[])
         .map_err(|error| SafeOpsError::Rule(format!("no se pudo leer la extracción: {error}")))?;
     let files = entries
         .into_iter()
         .map(|entry| {
             let relative = entry
                 .path
-                .strip_prefix(output)
+                .strip_prefix(&output)
                 .unwrap_or(&entry.path)
                 .to_path_buf();
             let (category, reason, flags) = match &entry.error {
@@ -565,7 +566,7 @@ fn register_extraction(
             }
         })
         .collect::<Vec<_>>();
-    journal::add_unpack_files(conn, operation_id, output, &files)?;
+    journal::add_unpack_files(conn, operation_id, &output, &files)?;
     Ok(())
 }
 
