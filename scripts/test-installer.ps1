@@ -30,6 +30,10 @@ $exe = Join-Path $InstallDir "filekeeper.exe"
 if (-not (Test-Path $exe)) {
     throw "El instalador no copió filekeeper.exe"
 }
+$launcher = Join-Path $InstallDir "launch-filekeeper.vbs"
+if (-not (Test-Path $launcher)) {
+    throw "El instalador no copió launch-filekeeper.vbs"
+}
 $version = & $exe --version
 if ($LASTEXITCODE -ne 0) {
     throw "El ejecutable instalado no responde --version"
