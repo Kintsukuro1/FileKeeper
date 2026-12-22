@@ -17,7 +17,12 @@ La app tiene dos módulos que comparten reglas, historial y operaciones seguras:
 
 1. Ejecutar `FileKeeper-0.1.0-setup.exe`.
 2. Elegir si se quiere acceso directo y si debe iniciar con Windows.
-3. Abrir FileKeeper desde el menú Inicio o desde el icono de bandeja.
+3. Abrir FileKeeper desde el menú Inicio o desde el icono de bandeja: se abre
+   una ventana de app, sin consola visible.
+
+Los accesos directos lanzan FileKeeper en segundo plano y abren la ventana de la
+aplicación. El autoarranque con Windows deja solo el icono de bandeja; la ventana
+se abre al hacer clic en el icono o en el acceso directo.
 
 El instalador copia el programa a:
 
@@ -51,11 +56,16 @@ carpeta de estado.
 
 ## 2. Primer arranque
 
-Al iniciar con `start --tray`:
+Al iniciar con `start --tray`, o al abrir un acceso directo del instalador:
 
-- la UI queda en `http://127.0.0.1:8765`;
+- se abre la UI en una ventana de app en `http://127.0.0.1:8765` (sin barra de
+  direcciones ni consola visible);
 - el watcher observa la raíz configurada;
 - el icono de bandeja permite abrir la UI, pausar/reanudar el watcher o salir.
+
+`start --no-open` arranca la API y el watcher sin abrir ventana; es el modo que
+usa el autoarranque con Windows. `serve` queda para depurar la API/UI sin
+watcher.
 
 La primera vez conviene revisar **Configuración**:
 
@@ -217,7 +227,7 @@ filekeeper.exe backup [--output <archivo>]
 filekeeper.exe restore --from <archivo> --confirm
 filekeeper.exe quarantine-purge [--days 30] --confirm
 filekeeper.exe serve [--port 8765]
-filekeeper.exe start [--port 8765] [--tray]
+filekeeper.exe start [--port 8765] [--tray] [--no-open]
 filekeeper.exe watch [--once] [--stable-seconds N] [--tick-seconds N]
 ```
 
@@ -254,6 +264,17 @@ accesos directos. Los datos de arriba se conservan. Reinstalar la misma versión
 reutiliza esa configuración y la base.
 
 ## 10. Problemas comunes
+
+**No aparece la ventana de la app**
+
+FileKeeper usa Edge o Chrome en modo app; si no los encuentra, abre el navegador
+por defecto. También se puede iniciar sin auto-apertura y abrir la dirección a
+mano:
+
+```powershell
+.\target\release\filekeeper.exe start --tray --no-open
+# abrir http://127.0.0.1:8765
+```
 
 **No abre la UI o el puerto está ocupado**
 

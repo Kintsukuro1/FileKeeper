@@ -73,7 +73,8 @@ Start-Process .\FileKeeper-0.1.0-setup.exe -Wait -ArgumentList @(
 Comprobar:
 
 - [ ] Responde `filekeeper 0.1.0`.
-- [ ] `start --tray` muestra el icono de bandeja.
+- [ ] Abrir el acceso directo abre la ventana de app sin consola visible.
+- [ ] `start --tray` muestra el icono de bandeja y abre la UI.
 - [ ] La UI abre en `http://127.0.0.1:8765`.
 - [ ] La raíz por defecto es `%USERPROFILE%\Downloads`.
 - [ ] Un archivo de prueba se clasifica y se puede deshacer.

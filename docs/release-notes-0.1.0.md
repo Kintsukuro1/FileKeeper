@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
-- **Fecha:** 2026-12-07
-- **Commit:** `f648517a0e199224b3603a3c6d443912312edbd4`
+- **Fecha:** 2026-12-22
+- **Commit:** `2cba3d0851b63de3d9a74c2ce6124499c9591d2e`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 5.357.069 bytes
-- **SHA-256:** `B2DDF297DAAC33CD832A3FB84DFBB6E145029FB19DE0E7CD4A5BF574519A0023`
+- **Tamaño:** 5.083.946 bytes
+- **SHA-256:** `7524499CC06C06DAD567634DFD4F7455310787B36B373D4205E6D593D8455946`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -42,6 +42,10 @@ los datos y las operaciones reversibles antes de una publicación.
 ### Distribución y seguridad
 
 - Instalador Inno Setup, bandeja del sistema y autoarranque opcional.
+- Los accesos directos abren la UI en una ventana de app (Edge/Chrome en modo
+  app) sin consola visible; el autoarranque queda silencioso en la bandeja.
+- `start --tray` abre la ventana automáticamente; `--no-open` permite arrancar
+  solo API y watcher.
 - Datos en `%LOCALAPPDATA%\FileKeeper`; desinstalar no los borra.
 - API local con token, validación de `Host`, CSP, `nosniff`,
   `frame-ancestors 'none'`, `no-referrer`, `Permissions-Policy` y
@@ -78,6 +82,8 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
 
 - Solo Windows 10/11 x64. No hay build para macOS ni Linux.
 - El instalador no está firmado; Windows puede mostrar un aviso de SmartScreen.
+- La ventana de app usa Edge o Chrome en modo app. Si no están instalados, se
+  abre el navegador por defecto con la barra de direcciones.
 - La extracción 7z cubre LZMA, LZMA2 y COPY. Códecs no soportados, cifrado y
   RAR multi-volumen se rechazan; el archivo va a revisión.
 - El contenido extraído se clasifica y registra, pero no se mueve otra vez: queda
@@ -94,7 +100,8 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
 1. Ejecutar `FileKeeper-0.1.0-setup.exe`.
 2. Aceptar el directorio por defecto o elegir otro.
 3. Elegir acceso directo y autoarranque si se desea.
-4. Abrir FileKeeper y revisar **Configuración**.
+4. Abrir FileKeeper desde Inicio o la bandeja; se abre la ventana de app sin
+   consola. Revisar **Configuración**.
 
 Datos y estado:
 

@@ -72,9 +72,11 @@ cargo build --release
 .\target\release\filekeeper.exe start --tray
 ```
 
-`start --tray` abre la UI en `http://127.0.0.1:8765`, deja el watcher activo y
-muestra el icono de bandeja para abrir, pausar/reanudar o salir. Sin `--tray`
-queda el modo de línea de comandos.
+`start --tray` abre automáticamente la UI en una ventana de app (Edge/Chrome
+en modo app; si no hay ninguno, el navegador por defecto), deja el watcher
+activo y muestra el icono de bandeja para abrir, pausar/reanudar o salir. La
+dirección local sigue siendo `http://127.0.0.1:8765`. Con `--no-open` arranca
+solo el servidor y el watcher, sin abrir ventana.
 
 La app instalada guarda estado en `%LOCALAPPDATA%\FileKeeper`; en desarrollo,
 `scripts\dev.ps1` usa `data/` y `FILEKEEPER_DATA_DIR` permite cambiarlo. El token
@@ -138,8 +140,9 @@ iscc scripts\installer.iss
 ```
 
 El instalador copia el ejecutable a `%LOCALAPPDATA%\Programs\FileKeeper`, crea
-accesos directos y ofrece iniciar con Windows. Los datos quedan en
-`%LOCALAPPDATA%\FileKeeper`; desinstalar no los borra por defecto.
+accesos directos que abren la app en una ventana (sin consola visible) y ofrece
+iniciar con Windows; el autoarranque queda solo en la bandeja. Los datos quedan
+en `%LOCALAPPDATA%\FileKeeper`; desinstalar no los borra por defecto.
 
 La raíz vigilada y el modo recursivo se cambian desde **Configuración** en la UI
 (o con `FILEKEEPER_DOWNLOADS_ROOT` / `FILEKEEPER_RECURSIVE`). Si usás esas
