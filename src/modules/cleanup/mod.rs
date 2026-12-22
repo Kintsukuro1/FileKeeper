@@ -47,6 +47,7 @@ pub struct CleanupReport {
     pub root: String,
     pub files: u64,
     pub bytes: u64,
+    pub apps: Vec<AppUsage>,
     pub categories: Vec<CategoryReport>,
     pub top_files: Vec<TopFile>,
     pub duplicates: Vec<DuplicateReport>,
@@ -55,6 +56,13 @@ pub struct CleanupReport {
     pub warnings: Vec<String>,
     pub started_at: String,
     pub finished_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AppUsage {
+    pub name: String,
+    pub files: u64,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,6 +112,7 @@ impl CleanupOptions {
 struct Accumulator {
     files: u64,
     bytes: u64,
+    apps: HashMap<&'static str, CategoryAccumulator>,
     categories: HashMap<&'static str, CategoryAccumulator>,
     top: Vec<TopFile>,
     entries: Vec<FileEntry>,
@@ -172,6 +181,16 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
         })
         .collect();
     categories.sort_by_key(|category| std::cmp::Reverse(category.bytes));
+    let mut apps: Vec<AppUsage> = accumulator
+        .apps
+        .into_iter()
+        .map(|(name, value)| AppUsage {
+            name: name.to_string(),
+            files: value.files,
+            bytes: value.bytes,
+        })
+        .collect();
+    apps.sort_by_key(|app| std::cmp::Reverse(app.bytes));
 
     let mut top_files = accumulator.top;
     top_files.sort_by_key(|file| std::cmp::Reverse(file.size));
@@ -239,6 +258,7 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
         root: options.root.to_string_lossy().into_owned(),
         files: accumulator.files,
         bytes: accumulator.bytes,
+        apps,
         categories,
         top_files,
         duplicates,
@@ -315,6 +335,7 @@ fn walk(
             {
                 let (files, bytes) = directory_size(context, &path, max_files, accumulator)?;
                 add_category(accumulator, "caches", files, bytes);
+                add_app(accumulator, dev_cache_app(name), files, bytes);
                 accumulator.files = accumulator.files.saturating_add(files);
                 accumulator.bytes = accumulator.bytes.saturating_add(bytes);
                 context.set_progress(accumulator.files, None);
@@ -323,6 +344,7 @@ fn walk(
             if is_browser_cache(&path) {
                 let (files, bytes) = directory_size(context, &path, max_files, accumulator)?;
                 add_category(accumulator, "caches_navegador", files, bytes);
+                add_app(accumulator, browser_cache_app(&path), files, bytes);
                 accumulator.files = accumulator.files.saturating_add(files);
                 accumulator.bytes = accumulator.bytes.saturating_add(bytes);
                 context.set_progress(accumulator.files, None);
@@ -375,6 +397,9 @@ fn walk(
         });
         if is_within(&path, temp_roots) {
             add_category(accumulator, "temporales", 1, metadata.len());
+            add_app(accumulator, "Temporales", 1, metadata.len());
+        } else {
+            add_app(accumulator, "Otros archivos", 1, metadata.len());
         }
     }
     Ok(())
@@ -436,6 +461,37 @@ fn add_category(accumulator: &mut Accumulator, name: &'static str, files: u64, b
     let entry = accumulator.categories.entry(name).or_default();
     entry.files = entry.files.saturating_add(files);
     entry.bytes = entry.bytes.saturating_add(bytes);
+}
+
+fn add_app(accumulator: &mut Accumulator, name: &'static str, files: u64, bytes: u64) {
+    let entry = accumulator.apps.entry(name).or_default();
+    entry.files = entry.files.saturating_add(files);
+    entry.bytes = entry.bytes.saturating_add(bytes);
+}
+
+fn dev_cache_app(name: &str) -> &'static str {
+    if name.eq_ignore_ascii_case("node_modules") {
+        "Node.js / npm"
+    } else if name.eq_ignore_ascii_case("target") {
+        "Rust / Cargo"
+    } else if name.eq_ignore_ascii_case(".gradle") {
+        "Gradle"
+    } else if name.eq_ignore_ascii_case(".next") || name.eq_ignore_ascii_case(".nuxt") {
+        "Next.js / Nuxt"
+    } else {
+        "Python"
+    }
+}
+
+fn browser_cache_app(path: &Path) -> &'static str {
+    let text = path.to_string_lossy().to_lowercase();
+    if text.contains("\\google\\chrome\\") {
+        "Google Chrome"
+    } else if text.contains("\\microsoft\\edge\\") {
+        "Microsoft Edge"
+    } else {
+        "Mozilla Firefox"
+    }
 }
 
 fn is_browser_cache(path: &Path) -> bool {
@@ -597,6 +653,54 @@ mod tests {
                 .warnings
                 .iter()
                 .any(|warning| warning.contains("placeholder de OneDrive"))
+        );
+    }
+
+    #[test]
+    fn agrupa_consumo_por_aplicacion() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("perfil");
+        let chrome = root
+            .join("AppData")
+            .join("Local")
+            .join("Google")
+            .join("Chrome")
+            .join("User Data")
+            .join("Default")
+            .join("Cache");
+        let node_modules = root.join("proyecto").join("node_modules");
+        fs::create_dir_all(&chrome).unwrap();
+        fs::create_dir_all(&node_modules).unwrap();
+        fs::write(chrome.join("blob.bin"), vec![1_u8; 32]).unwrap();
+        fs::write(node_modules.join("dep.js"), vec![2_u8; 64]).unwrap();
+        fs::write(root.join("suelto.bin"), vec![3_u8; 128]).unwrap();
+
+        let report = scan(
+            &context(),
+            &CleanupOptions {
+                root,
+                include_duplicates: false,
+                include_docker: false,
+                max_files: 100,
+            },
+        )
+        .unwrap();
+
+        let app = |name: &str| {
+            report
+                .apps
+                .iter()
+                .find(|app| app.name == name)
+                .unwrap_or_else(|| panic!("falta app {name}"))
+        };
+        assert_eq!(app("Google Chrome").bytes, 32);
+        assert_eq!(app("Node.js / npm").bytes, 64);
+        assert_eq!(app("Temporales").bytes, 128);
+        assert!(
+            report
+                .apps
+                .windows(2)
+                .all(|pair| pair[0].bytes >= pair[1].bytes)
         );
     }
 
