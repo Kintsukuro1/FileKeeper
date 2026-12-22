@@ -133,7 +133,7 @@ mod windows_tray {
         if message == TRAY_MESSAGE {
             let event = (lparam as u32) & 0xffff;
             match event {
-                WM_LBUTTONUP => open_ui(),
+                WM_LBUTTONUP => open_ui_from_state(),
                 WM_RBUTTONUP => show_menu(hwnd),
                 _ => {}
             }
@@ -189,7 +189,7 @@ mod windows_tray {
         };
         unsafe { DestroyMenu(menu) };
         match command as usize {
-            MENU_OPEN => open_ui(),
+            MENU_OPEN => open_ui(state.port),
             MENU_PAUSE => {
                 let _ = crate::modules::downloads::watcher::set_paused(&state.data_dir, !paused);
             }
@@ -201,14 +201,29 @@ mod windows_tray {
         }
     }
 
-    fn open_ui() {
+    fn open_ui_from_state() {
         let Some(state) = STATE.get() else {
             return;
         };
-        let state = state
+        let port = state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let url = wide(&format!("http://127.0.0.1:{}/", state.port));
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .port;
+        open_ui(port);
+    }
+
+    pub fn open_ui(port: u16) {
+        let url = format!("http://127.0.0.1:{port}/");
+        if let Some(browser) = app_browser()
+            && std::process::Command::new(&browser)
+                .arg(format!("--app={url}"))
+                .arg("--window-size=1280,900")
+                .spawn()
+                .is_ok()
+        {
+            return;
+        }
+        let url = wide(&url);
         let operation = wide("open");
         unsafe {
             ShellExecuteW(
@@ -220,6 +235,27 @@ mod windows_tray {
                 SW_SHOWNORMAL,
             );
         }
+    }
+
+    fn app_browser() -> Option<PathBuf> {
+        let mut roots = Vec::new();
+        for key in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+            if let Ok(value) = std::env::var(key) {
+                roots.push(PathBuf::from(value));
+            }
+        }
+        for root in roots {
+            for relative in [
+                r"Microsoft\Edge\Application\msedge.exe",
+                r"Google\Chrome\Application\chrome.exe",
+            ] {
+                let candidate = root.join(relative);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
     }
 
     fn wide(value: &str) -> Vec<u16> {
@@ -243,6 +279,14 @@ mod windows_tray {
 pub fn spawn(port: u16, data_dir: PathBuf, shutdown: Arc<AtomicBool>) -> Result<(), String> {
     windows_tray::spawn(port, data_dir, shutdown)
 }
+
+#[cfg(windows)]
+pub fn open_ui(port: u16) {
+    windows_tray::open_ui(port);
+}
+
+#[cfg(not(windows))]
+pub fn open_ui(_port: u16) {}
 
 #[cfg(not(windows))]
 pub fn spawn(_port: u16, _data_dir: PathBuf, _shutdown: Arc<AtomicBool>) -> Result<(), String> {

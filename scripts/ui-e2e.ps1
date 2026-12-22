@@ -55,7 +55,9 @@ function Run-Scenario([string]$Mode, [int]$ScenarioPort, [int]$ScenarioEdgePort)
     $serverLog = Join-Path $scenario "server.log"
     $serverErr = Join-Path $scenario "server.err.log"
     $exe = Join-Path $project "target\release\filekeeper.exe"
-    $server = Start-Process -FilePath $exe -ArgumentList @($Mode, "--port", "$ScenarioPort") -PassThru `
+    $serverArgs = @($Mode, "--port", "$ScenarioPort")
+    if ($Mode -eq "start") { $serverArgs += "--no-open" }
+    $server = Start-Process -FilePath $exe -ArgumentList $serverArgs -PassThru `
         -RedirectStandardOutput $serverLog -RedirectStandardError $serverErr
     $browser = $null
     try {

@@ -397,15 +397,24 @@ fn router(state: Arc<AppState>) -> Router {
 }
 
 pub async fn serve(settings: Settings, port: u16) -> Result<(), ApiError> {
-    serve_with(settings, port, false, false).await
+    serve_with(settings, port, false, false, false).await
 }
 
 pub async fn serve_with_watcher(settings: Settings, port: u16) -> Result<(), ApiError> {
-    serve_with(settings, port, true, false).await
+    serve_with(settings, port, true, false, false).await
 }
 
 pub async fn serve_with_watcher_tray(settings: Settings, port: u16) -> Result<(), ApiError> {
-    serve_with(settings, port, true, true).await
+    serve_with(settings, port, true, true, true).await
+}
+
+pub async fn serve_with_watcher_ui(
+    settings: Settings,
+    port: u16,
+    tray: bool,
+    open_ui: bool,
+) -> Result<(), ApiError> {
+    serve_with(settings, port, true, tray, open_ui).await
 }
 
 async fn serve_with(
@@ -413,6 +422,7 @@ async fn serve_with(
     port: u16,
     with_watcher: bool,
     with_tray: bool,
+    open_ui: bool,
 ) -> Result<(), ApiError> {
     let token_path = settings.data_dir.join("token");
     let state = build_state(settings)?;
@@ -484,6 +494,12 @@ async fn serve_with(
         println!("Watcher activo sobre Descargas.");
     } else {
         println!("Watcher apagado: usá `filekeeper start` o `filekeeper watch`.");
+    }
+    if open_ui {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            tray::open_ui(port);
+        });
     }
 
     axum::serve(listener, app)

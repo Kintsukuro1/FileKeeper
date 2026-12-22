@@ -102,6 +102,9 @@ enum Command {
         /// Muestra el icono de bandeja de Windows.
         #[arg(long)]
         tray: bool,
+        /// No abrir la ventana de la UI al iniciar.
+        #[arg(long)]
+        no_open: bool,
     },
     /// Observa Descargas y aplica el plan cuando el archivo se estabiliza.
     Watch {
@@ -147,7 +150,11 @@ fn run(cli: Cli) -> Result<u8, Box<dyn Error>> {
         Command::Unpack { archive, output } => unpack(archive, output),
         Command::QuarantinePurge { days, confirm } => quarantine_purge(days, confirm),
         Command::Serve { port } => serve(port),
-        Command::Start { port, tray } => start(port, tray),
+        Command::Start {
+            port,
+            tray,
+            no_open,
+        } => start(port, tray, no_open),
         Command::Watch {
             once,
             stable_seconds,
@@ -393,16 +400,15 @@ fn serve(port: u16) -> Result<u8, Box<dyn Error>> {
     Ok(0)
 }
 
-fn start(port: u16, tray: bool) -> Result<u8, Box<dyn Error>> {
+fn start(port: u16, tray: bool, no_open: bool) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    if tray {
-        runtime.block_on(filekeeper::api::serve_with_watcher_tray(settings, port))?;
-    } else {
-        runtime.block_on(filekeeper::api::serve_with_watcher(settings, port))?;
-    }
+    let open_ui = !no_open && std::env::var_os("FILEKEEPER_NO_OPEN").is_none();
+    runtime.block_on(filekeeper::api::serve_with_watcher_ui(
+        settings, port, tray, open_ui,
+    ))?;
     Ok(0)
 }
 
