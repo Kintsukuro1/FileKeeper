@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -402,13 +403,47 @@ fn serve(port: u16) -> Result<u8, Box<dyn Error>> {
 
 fn start(port: u16, tray: bool, no_open: bool) -> Result<u8, Box<dyn Error>> {
     let settings = Settings::from_env();
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?;
     let open_ui = !no_open && std::env::var_os("FILEKEEPER_NO_OPEN").is_none();
-    runtime.block_on(filekeeper::api::serve_with_watcher_ui(
-        settings, port, tray, open_ui,
-    ))?;
+    if !open_ui {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(filekeeper::api::serve_with_watcher_ui(
+            settings, port, tray, false,
+        ))?;
+        return Ok(0);
+    }
+
+    // La API y el watcher siguen disponibles en segundo plano; la ventana
+    // nativa corre en el hilo principal y el proceso termina al cerrarla.
+    let server_settings = settings.clone();
+    std::thread::spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                eprintln!("No se pudo iniciar la API: {error}");
+                return;
+            }
+        };
+        if let Err(error) = runtime.block_on(filekeeper::api::serve_with_watcher_ui(
+            server_settings,
+            port,
+            false,
+            false,
+        )) {
+            eprintln!("API: {error}");
+        }
+    });
+    if tray {
+        let shutdown = Arc::new(AtomicBool::new(false));
+        if let Err(error) = filekeeper::tray::spawn(port, settings.data_dir.clone(), shutdown) {
+            eprintln!("Tray no disponible: {error}");
+        }
+    }
+    filekeeper::gui::run(settings)?;
     Ok(0)
 }
 

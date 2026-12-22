@@ -10,6 +10,7 @@ license = "MIT"
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 clap = { version = "4.5", features = ["derive"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "clipboard"] }
 fs4 = { version = "0.13", features = ["sync"] }
 getrandom = "0.3"
 hex = "0.4"

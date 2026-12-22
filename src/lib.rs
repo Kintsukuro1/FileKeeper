@@ -4,6 +4,7 @@
 pub mod api;
 pub mod config;
 pub mod core;
+pub mod gui;
 pub mod jobs;
 pub mod modules;
 pub mod tray;
