@@ -73,7 +73,9 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 Verificado localmente:
 
 - [x] `cargo test`, clippy, fmt y UI E2E.
-- [x] Ventana de app al iniciar y accesos directos sin consola.
+- [x] Ventana nativa Rust con dashboard (eframe/egui): apps, categorías,
+  duplicados, top y Docker; accesos directos sin consola.
+- [ ] Portar acciones de Bandeja y cuarentena a la ventana nativa.
 - [x] Instalador compila, instala, responde `--version` y desinstala limpio.
 - [x] Extracción real ZIP/7z/RAR y clasificación del contenido.
 - [x] CSP/token, rutas largas, solo lectura y archivos bloqueados.

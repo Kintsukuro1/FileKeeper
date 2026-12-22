@@ -70,7 +70,7 @@ checks de UI headless.
 | M2.3 Watcher | Completo | Heartbeat, pausa/reanudación |
 | M3 Limpieza dry-run | Completo | Categorías, top, duplicados, reporte y UI |
 | M4 Cuarentena | Completo | Undo, última copia y purga CLI |
-| M5 Integraciones | Parcial | Docker real, CI, CSP/headers, rutas largas, solo lectura, bloqueados, placeholders OneDrive y zoom 200% verificados; guía y notas 0.1.0 listas; VM limpia y lector de pantalla manual pendientes |
+| M5 Integraciones | Parcial | Docker real, CI, CSP/headers, rutas largas, solo lectura, bloqueados, placeholders OneDrive, zoom 200% y ventana nativa con dashboard verificados; guía y notas 0.1.0 listas; VM limpia, lector de pantalla manual y portar acciones de Bandeja/Limpieza a la ventana nativa pendientes |
 
 ## 3. Principios de ejecución
 
