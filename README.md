@@ -49,12 +49,15 @@ Implementación en Rust (un solo crate; sin Python ni Node):
   extraído se clasifica con las reglas activas y queda registrado en el detalle
   de la operación.
 - Watcher con heartbeat y pausa/reanudación compartida.
-- Shell de escritorio con bandeja, datos en `%LOCALAPPDATA%` e instalador Inno
-  Setup con autoarranque opcional.
+- Ventana nativa Rust (`eframe`/`egui`) con dashboard de espacio por
+  aplicación, categorías, duplicados, archivos grandes y Docker. No usa
+  navegador para la app.
+- Bandeja del sistema con autoarranque opcional, datos en `%LOCALAPPDATA%` e
+  instalador Inno Setup.
 
-192 tests Rust, 68 checks de UI headless (incluye 390px, zoom 200%, modo claro y
-nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI de
-GitHub Actions limpios.
+193 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
+claro y nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI
+de GitHub Actions limpios.
 
 La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
 retención. No hay borrado directo: lo que no se clasifica va a `Revisar/`.
@@ -72,11 +75,11 @@ cargo build --release
 .\target\release\filekeeper.exe start --tray
 ```
 
-`start --tray` abre automáticamente la UI en una ventana de app (Edge/Chrome
-en modo app; si no hay ninguno, el navegador por defecto), deja el watcher
-activo y muestra el icono de bandeja para abrir, pausar/reanudar o salir. La
-dirección local sigue siendo `http://127.0.0.1:8765`. Con `--no-open` arranca
-solo el servidor y el watcher, sin abrir ventana.
+`start --tray` abre una ventana nativa de escritorio (Rust + eframe/egui, sin
+navegador), deja el watcher activo y muestra el icono de bandeja para abrir,
+pausar/reanudar o salir. La API local sigue en `http://127.0.0.1:8765` para
+compatibilidad y diagnóstico. Con `--no-open` arranca solo el servidor y el
+watcher, sin ventana; `serve` deja la UI web de depuración.
 
 La app instalada guarda estado en `%LOCALAPPDATA%\FileKeeper`; en desarrollo,
 `scripts\dev.ps1` usa `data/` y `FILEKEEPER_DATA_DIR` permite cambiarlo. El token
@@ -140,7 +143,7 @@ iscc scripts\installer.iss
 ```
 
 El instalador copia el ejecutable a `%LOCALAPPDATA%\Programs\FileKeeper`, crea
-accesos directos que abren la app en una ventana (sin consola visible) y ofrece
+accesos directos que abren la ventana nativa (sin consola visible) y ofrece
 iniciar con Windows; el autoarranque queda solo en la bandeja. Los datos quedan
 en `%LOCALAPPDATA%\FileKeeper`; desinstalar no los borra por defecto.
 
@@ -169,7 +172,8 @@ cargo fmt --check
 
 ```
 src/         crate Rust: core, módulos, API y CLI
-frontend/    UI HTML/JS servida por la API (sin build)
+frontend/    UI web de depuración, servida por la API (sin build)
+src/gui.rs   ventana nativa Rust (eframe/egui) y dashboard
 docs/        arquitectura, specs y roadmap
 data/        base SQLite, token y reglas locales (ignorada por git)
 scripts/     helpers de desarrollo

@@ -3,6 +3,12 @@
 FileKeeper se distribuye bajo MIT. Estos componentes tienen sus propias
 licencias.
 
+## eframe / egui
+
+- Licencia: MIT OR Apache-2.0; FileKeeper lo usa bajo Apache-2.0.
+- Uso: ventana nativa y dashboard de escritorio.
+- Texto Apache-2.0: [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
+
 ## sevenz-rust2
 
 - Licencia: Apache-2.0.

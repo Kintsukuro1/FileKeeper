@@ -11,6 +11,12 @@ La app tiene dos módulos que comparten reglas, historial y operaciones seguras:
 - **Limpieza:** escanea carpetas, explica qué ocupa espacio y mueve lo elegido a
   cuarentena. El borrado definitivo solo existe como purga explícita por CLI.
 
+> **Ventana nativa:** el Dashboard ya corre en una ventana Rust (eframe/egui),
+> sin navegador: espacio por aplicación, categorías, duplicados, archivos más
+> grandes, Docker y apertura de carpetas. Las acciones con confirmación de
+> Bandeja, Historial y Limpieza siguen disponibles en la CLI y en la UI web de
+> depuración (`serve`) mientras se portan a la ventana nativa.
+
 ## 1. Instalación
 
 ### Instalador
@@ -18,11 +24,11 @@ La app tiene dos módulos que comparten reglas, historial y operaciones seguras:
 1. Ejecutar `FileKeeper-0.1.0-setup.exe`.
 2. Elegir si se quiere acceso directo y si debe iniciar con Windows.
 3. Abrir FileKeeper desde el menú Inicio o desde el icono de bandeja: se abre
-   una ventana de app, sin consola visible.
+   la ventana nativa de FileKeeper, sin consola ni navegador.
 
-Los accesos directos lanzan FileKeeper en segundo plano y abren la ventana de la
-aplicación. El autoarranque con Windows deja solo el icono de bandeja; la ventana
-se abre al hacer clic en el icono o en el acceso directo.
+Los accesos directos lanzan FileKeeper en segundo plano y abren la ventana
+nativa (Rust + eframe/egui). El autoarranque con Windows deja solo el icono de
+bandeja; la ventana se abre al hacer clic en el icono o en el acceso directo.
 
 El instalador copia el programa a:
 
@@ -58,14 +64,14 @@ carpeta de estado.
 
 Al iniciar con `start --tray`, o al abrir un acceso directo del instalador:
 
-- se abre la UI en una ventana de app en `http://127.0.0.1:8765` (sin barra de
-  direcciones ni consola visible);
+- se abre la ventana nativa de FileKeeper (Rust/eframe, sin navegador ni
+  consola visible);
 - el watcher observa la raíz configurada;
 - el icono de bandeja permite abrir la UI, pausar/reanudar el watcher o salir.
 
 `start --no-open` arranca la API y el watcher sin abrir ventana; es el modo que
-usa el autoarranque con Windows. `serve` queda para depurar la API/UI sin
-watcher.
+usa el autoarranque con Windows. `serve` queda para depurar la API/UI web sin
+watcher; la app normal no usa navegador.
 
 La primera vez conviene revisar **Configuración**:
 
@@ -99,7 +105,32 @@ FILEKEEPER_SUSPICIOUS_POLICY
 FILEKEEPER_UNPACK_ARCHIVES
 ```
 
-## 3. Bandeja: ordenar Descargas
+## 3. Dashboard nativo (ventana Rust)
+
+Al abrir FileKeeper se muestra el **Dashboard**:
+
+- **Archivos escaneados / Espacio total / Duplicados / Apps detectadas**.
+- **Consumo por aplicación:** Chrome, Edge, Firefox, Node.js/npm, Rust/Cargo,
+  Python, Gradle, Next.js/Nuxt, Temporales y Otros archivos, con barras.
+- **Categorías de limpieza:** temporales, cachés, cachés de navegador y su
+  riesgo; pasá el mouse para ver la explicación.
+- **Duplicados:** grupos con original y copias, tamaño y botón **Abrir carpeta**.
+- **Archivos más grandes:** top con marca `dup` y botón **Abrir carpeta**.
+- **Docker:** imágenes, contenedores, volúmenes locales y build cache; los
+  volúmenes solo se muestran como advertencia.
+
+Controles:
+
+- **Escanear** lanza el análisis en segundo plano; **Cancelar** lo detiene.
+- **Descargas**, **Perfil (apps)** y **AppData Local** cambian la carpeta rápida.
+- **Buscar duplicados** e **Incluir Docker** ajustan el escaneo.
+
+Para ver consumo de aplicaciones del usuario, elegí **Perfil (apps)**.
+
+## 4. Bandeja: ordenar Descargas (CLI/UI web)
+
+Las acciones de organización con confirmación se pueden hacer desde la CLI o
+desde la UI web de depuración (`filekeeper serve`):
 
 1. Pulsar **Planificar**. No se mueve nada todavía.
 2. Revisar la tabla: origen, destino, categoría, motivo y advertencias.
@@ -130,7 +161,7 @@ Para probar una sola pasada desde consola:
 .\target\release\filekeeper.exe watch --once --stable-seconds 0
 ```
 
-## 4. Archivos comprimidos (ZIP, 7z, RAR)
+## 5. Archivos comprimidos (ZIP, 7z, RAR)
 
 La extracción automática está desactivada por defecto. Se activa en
 **Configuración → Permitir extracción automática** o con:
@@ -167,7 +198,7 @@ Extracción manual:
 .\target\release\filekeeper.exe unpack .\paquete.rar --output .\paquete-rar
 ```
 
-## 5. Limpieza: liberar espacio
+## 6. Limpieza: liberar espacio (CLI/UI web)
 
 1. Ir a **Limpieza**.
 2. Elegir la raíz a escanear (vacío = raíz vigilada).
@@ -191,7 +222,7 @@ la purga es explícita y por retención:
 Sin `--confirm` no borra nada. La purga solo toca archivos dentro de la
 cuarentena.
 
-## 6. Historial y undo
+## 7. Historial y undo
 
 El Historial lista las operaciones con estado, fecha y nota. **Ver** muestra los
 archivos, destinos, errores y el contenido extraído.
@@ -200,7 +231,7 @@ archivos, destinos, errores y el contenido extraído.
 ocupado, el archivo cambió o el destino ya no está, el undo falla para ese ítem y
 lo informa; no fuerza ni sobrescribe.
 
-## 7. Backup y restore
+## 8. Backup y restore
 
 Backup consistente de la base:
 
@@ -215,7 +246,7 @@ Restaurar (detené la app antes; el restore crea un backup de seguridad):
 .\target\release\filekeeper.exe restore --from D:\backup\filekeeper.db --confirm
 ```
 
-## 8. Referencia de consola
+## 9. Referencia de consola
 
 ```text
 filekeeper.exe scan <ruta>
@@ -247,7 +278,7 @@ Ejemplos:
 .\target\release\filekeeper.exe serve
 ```
 
-## 9. Datos y desinstalación
+## 10. Datos y desinstalación
 
 ```text
 %LOCALAPPDATA%\FileKeeper\filekeeper.db     base SQLite
@@ -263,18 +294,19 @@ Desinstalar desde **Configuración → Aplicaciones** elimina el programa y los
 accesos directos. Los datos de arriba se conservan. Reinstalar la misma versión
 reutiliza esa configuración y la base.
 
-## 10. Problemas comunes
+## 11. Problemas comunes
 
-**No aparece la ventana de la app**
+**No aparece la ventana nativa**
 
-FileKeeper usa Edge o Chrome en modo app; si no los encuentra, abre el navegador
-por defecto. También se puede iniciar sin auto-apertura y abrir la dirección a
-mano:
+La ventana usa el renderer OpenGL local. Si no abre, ejecutá desde una consola
+para ver el error:
 
 ```powershell
-.\target\release\filekeeper.exe start --tray --no-open
-# abrir http://127.0.0.1:8765
+.\target\release\filekeeper.exe start --tray
 ```
+
+Para diagnóstico sin ventana, `start --no-open` deja la API en
+`http://127.0.0.1:8765` y `serve` sirve la UI web de depuración.
 
 **No abre la UI o el puerto está ocupado**
 
@@ -314,7 +346,7 @@ El token está en `%LOCALAPPDATA%\FileKeeper\token`. La UI lo recibe al abrir la
 página; si se copia una URL a otra ventana, puede faltar el token. Abrir la UI
 desde la bandeja o desde `http://127.0.0.1:8765` de nuevo.
 
-## 11. Seguridad y privacidad
+## 12. Seguridad y privacidad
 
 - Solo escribe dentro de las raíces configuradas.
 - No sobrescribe archivos.
@@ -326,7 +358,7 @@ desde la bandeja o desde `http://127.0.0.1:8765` de nuevo.
   `Cache-Control: no-store`.
 - Los logs guardan rutas y metadata, no contenido.
 
-## 12. Verificación y pendientes de esta versión
+## 13. Verificación y pendientes de esta versión
 
 Verificado localmente: tests Rust, UI headless, clippy/fmt, instalador, CI,
 extracción real ZIP/7z/RAR, headers de la API, rutas largas, archivos de solo

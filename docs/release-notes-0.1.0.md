@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-22
-- **Commit:** `2cba3d0851b63de3d9a74c2ce6124499c9591d2e`
+- **Commit:** `40c8c7a1c2de359d1db05ad305a21042551eab85`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 5.083.946 bytes
-- **SHA-256:** `7524499CC06C06DAD567634DFD4F7455310787B36B373D4205E6D593D8455946`
+- **Tamaño:** 7.219.610 bytes
+- **SHA-256:** `298F15256F7A712CEBE8EDB519B19F7D13E215FD9C4515698F664CBAA42B8099`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -39,11 +39,22 @@ los datos y las operaciones reversibles antes de una publicación.
 - Reporte JSON/Markdown y cuarentena reversible.
 - Purga explícita de cuarentena por retención desde la CLI.
 
+### Dashboard nativo
+
+- Ventana de escritorio Rust con `eframe`/`egui` (OpenGL local), sin navegador.
+- Espacio por aplicación (Chrome, Edge, Firefox, Node.js/npm, Rust/Cargo, Python,
+  Gradle, Next.js/Nuxt, Temporales, Otros), por categoría, duplicados, top de
+  archivos grandes y Docker.
+- Escaneo en segundo plano con cancelación, atajos Descargas/Perfil/AppData Local
+  y acciones para abrir la carpeta de cada archivo o duplicado.
+- Las acciones de organizar/cuarentena siguen disponibles por CLI y por la UI
+  web de depuración (`filekeeper serve`) mientras se portan a la ventana nativa.
+
 ### Distribución y seguridad
 
 - Instalador Inno Setup, bandeja del sistema y autoarranque opcional.
-- Los accesos directos abren la UI en una ventana de app (Edge/Chrome en modo
-  app) sin consola visible; el autoarranque queda silencioso en la bandeja.
+- Los accesos directos abren la ventana nativa sin consola visible; el
+  autoarranque queda silencioso en la bandeja.
 - `start --tray` abre la ventana automáticamente; `--no-open` permite arrancar
   solo API y watcher.
 - Datos en `%LOCALAPPDATA%\FileKeeper`; desinstalar no los borra.
@@ -60,7 +71,7 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 192 tests: 118 lib + 50 API + 24 CLI |
+| `cargo test` | 193 tests: 119 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
@@ -82,8 +93,10 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
 
 - Solo Windows 10/11 x64. No hay build para macOS ni Linux.
 - El instalador no está firmado; Windows puede mostrar un aviso de SmartScreen.
-- La ventana de app usa Edge o Chrome en modo app. Si no están instalados, se
-  abre el navegador por defecto con la barra de direcciones.
+- La ventana nativa usa el renderer OpenGL local. Requiere drivers gráficos
+  básicos de Windows 10/11.
+- El Dashboard nativo es de solo lectura más acciones de escaneo y apertura de
+  carpetas; organizar, revisar y poner en cuarentena siguen por CLI o `serve`.
 - La extracción 7z cubre LZMA, LZMA2 y COPY. Códecs no soportados, cifrado y
   RAR multi-volumen se rechazan; el archivo va a revisión.
 - El contenido extraído se clasifica y registra, pero no se mueve otra vez: queda
@@ -100,8 +113,8 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
 1. Ejecutar `FileKeeper-0.1.0-setup.exe`.
 2. Aceptar el directorio por defecto o elegir otro.
 3. Elegir acceso directo y autoarranque si se desea.
-4. Abrir FileKeeper desde Inicio o la bandeja; se abre la ventana de app sin
-   consola. Revisar **Configuración**.
+4. Abrir FileKeeper desde Inicio o la bandeja; se abre la ventana nativa sin
+   consola ni navegador. Revisar el Dashboard y **Configuración** (en `serve`).
 
 Datos y estado:
 
