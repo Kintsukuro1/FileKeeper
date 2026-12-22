@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(windows)]
 mod windows_tray {
@@ -16,14 +16,13 @@ mod windows_tray {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Shell::{
         NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
-        ShellExecuteW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
         DispatchMessageW, GetCursorPos, GetMessageW, IDI_APPLICATION, LoadIconW, MF_SEPARATOR,
-        MF_STRING, MSG, PostQuitMessage, RegisterClassW, SW_SHOWNORMAL, SetForegroundWindow,
-        TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_DESTROY,
-        WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+        MF_STRING, MSG, PostQuitMessage, RegisterClassW, SetForegroundWindow, TPM_RETURNCMD,
+        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_DESTROY, WM_LBUTTONUP,
+        WM_RBUTTONUP, WNDCLASSW,
     };
 
     const TRAY_ID: u32 = 1;
@@ -33,19 +32,14 @@ mod windows_tray {
     const MENU_QUIT: usize = 3;
 
     struct TrayState {
-        port: u16,
         data_dir: PathBuf,
         shutdown: Arc<AtomicBool>,
     }
 
     static STATE: OnceLock<Mutex<TrayState>> = OnceLock::new();
 
-    pub fn spawn(port: u16, data_dir: PathBuf, shutdown: Arc<AtomicBool>) -> Result<(), String> {
-        let state = TrayState {
-            port,
-            data_dir,
-            shutdown,
-        };
+    pub fn spawn(_port: u16, data_dir: PathBuf, shutdown: Arc<AtomicBool>) -> Result<(), String> {
+        let state = TrayState { data_dir, shutdown };
         STATE
             .set(Mutex::new(state))
             .map_err(|_| "el tray ya está inicializado".to_string())?;
@@ -133,7 +127,7 @@ mod windows_tray {
         if message == TRAY_MESSAGE {
             let event = (lparam as u32) & 0xffff;
             match event {
-                WM_LBUTTONUP => open_ui_from_state(),
+                WM_LBUTTONUP => super::FOCUS_REQUESTED.store(true, Ordering::Relaxed),
                 WM_RBUTTONUP => show_menu(hwnd),
                 _ => {}
             }
@@ -189,11 +183,12 @@ mod windows_tray {
         };
         unsafe { DestroyMenu(menu) };
         match command as usize {
-            MENU_OPEN => open_ui(state.port),
+            MENU_OPEN => super::FOCUS_REQUESTED.store(true, Ordering::Relaxed),
             MENU_PAUSE => {
                 let _ = crate::modules::downloads::watcher::set_paused(&state.data_dir, !paused);
             }
             MENU_QUIT => {
+                super::QUIT_REQUESTED.store(true, Ordering::Relaxed);
                 state.shutdown.store(true, Ordering::Relaxed);
                 unsafe { PostQuitMessage(0) };
             }
@@ -201,61 +196,8 @@ mod windows_tray {
         }
     }
 
-    fn open_ui_from_state() {
-        let Some(state) = STATE.get() else {
-            return;
-        };
-        let port = state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .port;
-        open_ui(port);
-    }
-
-    pub fn open_ui(port: u16) {
-        let url = format!("http://127.0.0.1:{port}/");
-        if let Some(browser) = app_browser()
-            && std::process::Command::new(&browser)
-                .arg(format!("--app={url}"))
-                .arg("--window-size=1280,900")
-                .spawn()
-                .is_ok()
-        {
-            return;
-        }
-        let url = wide(&url);
-        let operation = wide("open");
-        unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                operation.as_ptr(),
-                url.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                SW_SHOWNORMAL,
-            );
-        }
-    }
-
-    fn app_browser() -> Option<PathBuf> {
-        let mut roots = Vec::new();
-        for key in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
-            if let Ok(value) = std::env::var(key) {
-                roots.push(PathBuf::from(value));
-            }
-        }
-        for root in roots {
-            for relative in [
-                r"Microsoft\Edge\Application\msedge.exe",
-                r"Google\Chrome\Application\chrome.exe",
-            ] {
-                let candidate = root.join(relative);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-        None
+    pub fn open_ui(_port: u16) {
+        super::FOCUS_REQUESTED.store(true, Ordering::Relaxed);
     }
 
     fn wide(value: &str) -> Vec<u16> {
@@ -287,6 +229,17 @@ pub fn open_ui(port: u16) {
 
 #[cfg(not(windows))]
 pub fn open_ui(_port: u16) {}
+
+static FOCUS_REQUESTED: AtomicBool = AtomicBool::new(false);
+static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+pub fn take_focus_request() -> bool {
+    FOCUS_REQUESTED.swap(false, Ordering::Relaxed)
+}
+
+pub fn take_quit_request() -> bool {
+    QUIT_REQUESTED.swap(false, Ordering::Relaxed)
+}
 
 #[cfg(not(windows))]
 pub fn spawn(_port: u16, _data_dir: PathBuf, _shutdown: Arc<AtomicBool>) -> Result<(), String> {
