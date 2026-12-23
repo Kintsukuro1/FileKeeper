@@ -12,9 +12,9 @@ vistas separadas (capturas visuales revisadas, incluso a tamaño mínimo).
 
 ## 1. CI en GitHub Actions
 
-Verificado el 2026-12-07: run `47936227805` en `main`, conclusión `success`
-(incluye Rust tests, UI E2E, instalador y smoke test). Los comandos siguientes
-sirven para repetirlo.
+Verificado el 2026-12-22: run `51209671616` en `main` (commit `79a0fad`),
+conclusión `success` (incluye Rust tests, UI E2E, instalador y smoke test). Los
+comandos siguientes sirven para repetirlo.
 
 Requiere un repositorio remoto. GitHub CLI es opcional.
 
@@ -195,9 +195,9 @@ En el Historial, abrir la operación y comprobar:
 
 ## 6. Checklist de cierre
 
-- [x] CI verde (`47936227805`).
+- [x] CI verde (`51209671616`).
 - [ ] Instalador probado en VM limpia.
 - [x] Docker real probado (Docker Desktop 4.94.0 / engine 29.8.2).
 - [ ] Narrator/NVDA probado.
-- [ ] Hash del artefacto actualizado en las notas de versión.
+- [x] Hash del artefacto actualizado en las notas de versión.
 - [ ] Release candidate publicada.

@@ -73,14 +73,15 @@ Plan detallado de lo que falta: [`docs/plan-desarrollo.md`](plan-desarrollo.md).
 Verificado localmente:
 
 - [x] `cargo test`, clippy, fmt y UI E2E.
-- [x] Ventana nativa Rust con dashboard (eframe/egui): apps, categorías,
-  duplicados, top y Docker; accesos directos sin consola.
+- [x] Ventana nativa Rust con barra lateral y vistas separadas (eframe/egui):
+  resumen, aplicaciones, duplicados, archivos, Docker y escaneo; accesos
+  directos sin consola.
 - [ ] Portar acciones de Bandeja y cuarentena a la ventana nativa.
 - [x] Instalador compila, instala, responde `--version` y desinstala limpio.
 - [x] Extracción real ZIP/7z/RAR y clasificación del contenido.
 - [x] CSP/token, rutas largas, solo lectura y archivos bloqueados.
 - [x] Docker real, volúmenes locales y advertencia de solo lectura.
-- [x] CI de GitHub Actions verde (run `47936227805`).
+- [x] CI de GitHub Actions verde (run `51209671616`).
 - [x] Guía de uso y notas de versión 0.1.0.
 
 Pendiente de entorno externo (comandos en

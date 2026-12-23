@@ -49,13 +49,14 @@ Implementación en Rust (un solo crate; sin Python ni Node):
   extraído se clasifica con las reglas activas y queda registrado en el detalle
   de la operación.
 - Watcher con heartbeat y pausa/reanudación compartida.
-- Ventana nativa Rust (`eframe`/`egui`) con dashboard de espacio por
-  aplicación, categorías, duplicados, archivos grandes y Docker. No usa
-  navegador para la app.
+- Ventana nativa Rust (`eframe`/`egui`) con barra lateral y vistas separadas
+  (Resumen, Aplicaciones, Duplicados, Archivos, Docker y Escaneo). Muestra
+  espacio por aplicación, categorías, duplicados, archivos grandes y Docker sin
+  usar navegador.
 - Bandeja del sistema con autoarranque opcional, datos en `%LOCALAPPDATA%` e
   instalador Inno Setup.
 
-193 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
+195 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
 claro y nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI
 de GitHub Actions limpios.
 
@@ -173,7 +174,7 @@ cargo fmt --check
 ```
 src/         crate Rust: core, módulos, API y CLI
 frontend/    UI web de depuración, servida por la API (sin build)
-src/gui.rs   ventana nativa Rust (eframe/egui) y dashboard
+src/gui/     ventana nativa Rust (eframe/egui): tema, widgets y vistas
 docs/        arquitectura, specs y roadmap
 data/        base SQLite, token y reglas locales (ignorada por git)
 scripts/     helpers de desarrollo

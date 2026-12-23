@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-22
-- **Commit:** `40c8c7a1c2de359d1db05ad305a21042551eab85`
+- **Commit:** `79a0fad9591fe8bbb0fff5f1f7e06aaf08155d82`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 7.219.610 bytes
-- **SHA-256:** `298F15256F7A712CEBE8EDB519B19F7D13E215FD9C4515698F664CBAA42B8099`
+- **Tamaño:** 7.256.191 bytes
+- **SHA-256:** `3C04C1C82481B6722C3CE147201B041B160FE88E5C67FCC07ED2C7FA3A6EF79D`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -77,8 +77,9 @@ los datos y las operaciones reversibles antes de una publicación.
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
+| Ventana nativa | capturas reales de las 6 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
 | Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
-| CI GitHub Actions | verde: run `47936227805` |
+| CI GitHub Actions | verde: run `51209671616` |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |
 | Extracción real ZIP/7z/RAR | OK, con contenido clasificado y undo |
 | Headers de API | verificados contra el binario release |
