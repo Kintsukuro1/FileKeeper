@@ -1,9 +1,10 @@
 //! Ventana nativa de FileKeeper (eframe/egui). No usa navegador.
 //!
 //! La ventana se organiza en una barra lateral de navegación y vistas separadas:
-//! resumen, aplicaciones, duplicados, archivos, Docker y escaneo. El escaneo
-//! corre en un job en segundo plano.
+//! resumen, aplicaciones, instaladas, duplicados, archivos, Docker y escaneo.
+//! El escaneo corre en un job en segundo plano.
 
+mod installed;
 mod theme;
 mod views;
 mod widgets;
@@ -26,6 +27,7 @@ const MAX_FILES: u64 = 200_000;
 pub enum View {
     Overview,
     Apps,
+    Installed,
     Duplicates,
     Files,
     Docker,
@@ -33,9 +35,10 @@ pub enum View {
 }
 
 impl View {
-    const ALL: [View; 6] = [
+    const ALL: [View; 7] = [
         View::Overview,
         View::Apps,
+        View::Installed,
         View::Duplicates,
         View::Files,
         View::Docker,
@@ -46,6 +49,7 @@ impl View {
         match self {
             View::Overview => "Resumen",
             View::Apps => "Aplicaciones",
+            View::Installed => "Instaladas",
             View::Duplicates => "Duplicados",
             View::Files => "Archivos",
             View::Docker => "Docker",
@@ -57,6 +61,7 @@ impl View {
         match self {
             View::Overview => "Resumen",
             View::Apps => "Aplicaciones",
+            View::Installed => "Aplicaciones instaladas",
             View::Duplicates => "Duplicados",
             View::Files => "Archivos más grandes",
             View::Docker => "Docker",
@@ -68,6 +73,7 @@ impl View {
         match self {
             View::Overview => "Panorama del espacio en disco de la carpeta escaneada.",
             View::Apps => "Espacio ocupado por cachés de apps y carpetas de desarrollo.",
+            View::Installed => "Programas de escritorio instalados en Windows.",
             View::Duplicates => "Archivos idénticos que podrían liberar espacio.",
             View::Files => "Los archivos que más pesan dentro del escaneo.",
             View::Docker => "Contenedores, imágenes y cachés de Docker en modo solo lectura.",
@@ -110,6 +116,7 @@ struct FileKeeperApp {
     status: String,
     auto_started: bool,
     view: View,
+    installed: installed::InstalledState,
 }
 
 impl FileKeeperApp {
@@ -127,6 +134,7 @@ impl FileKeeperApp {
             status: String::new(),
             auto_started: false,
             view: View::Overview,
+            installed: installed::InstalledState::default(),
         }
     }
 
@@ -219,6 +227,10 @@ impl FileKeeperApp {
     }
 
     fn view_count(&self, view: View) -> Option<String> {
+        if view == View::Installed {
+            return (self.installed.is_loaded() && self.installed.count() > 0)
+                .then(|| self.installed.count().to_string());
+        }
         let report = self.report.as_ref()?;
         match view {
             View::Apps if !report.apps.is_empty() => Some(report.apps.len().to_string()),
@@ -419,6 +431,10 @@ impl FileKeeperApp {
 
     fn view_body(&mut self, ui: &mut Ui) -> views::Action {
         match self.view {
+            View::Installed => {
+                self.installed.view(ui);
+                views::Action::None
+            }
             View::Scan => {
                 let scanning = self.scanning();
                 let progress = self.scan_fraction();
@@ -454,7 +470,7 @@ impl FileKeeperApp {
                         views::Action::None
                     }
                     View::Docker => views::docker(ui, report, &mut self.view),
-                    View::Scan => unreachable!(),
+                    View::Scan | View::Installed => unreachable!(),
                 },
                 None => {
                     let scanning = self.scanning();

@@ -67,6 +67,22 @@ pub fn small_button(ui: &mut Ui, label: &str) -> Response {
     )
 }
 
+pub fn danger_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(
+            RichText::new(label)
+                .size(13.0)
+                .strong()
+                .color(Color32::from_rgb(35, 8, 12)),
+        )
+        .fill(theme::RED)
+        .stroke(Stroke::new(1.0, theme::RED))
+        .corner_radius(CornerRadius::same(9))
+        .min_size(vec2(0.0, 34.0)),
+    )
+}
+
 pub fn link_button(ui: &mut Ui, label: &str) -> Response {
     ui.add(
         egui::Button::new(RichText::new(label).size(12.5).color(theme::ACCENT))
