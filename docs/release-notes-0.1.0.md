@@ -49,9 +49,10 @@ los datos y las operaciones reversibles antes de una publicación.
   archivos grandes y Docker.
 - Escaneo en segundo plano con cancelación, atajos Descargas/Perfil/AppData Local
   y acciones para abrir la carpeta de cada archivo o duplicado.
-- En carpetas enormes la búsqueda de duplicados filtra por muestra, tiene un
-  plazo de 15 s y avisa si quedó parcial; el avance se muestra en la ventana y
-  se puede cancelar en cualquier momento.
+- En carpetas enormes (más de 25.000 candidatos) la búsqueda de duplicados
+  filtra por muestra y tiene un plazo de 15 s; si queda parcial se avisa en
+  Resumen y en Duplicados. En carpetas normales la búsqueda se completa. El
+  avance se muestra en la ventana y se puede cancelar en cualquier momento.
 - Vista **Aplicaciones** sobre lo detectado por el escaneo: al seleccionar una
   app/caché se muestran sus carpetas encontradas y se pueden abrir o enviar a
   la Papelera de Windows con confirmación y validaciones de rutas protegidas;
@@ -83,7 +84,7 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 204 tests: 130 lib + 50 API + 24 CLI |
+| `cargo test` | 205 tests: 131 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |

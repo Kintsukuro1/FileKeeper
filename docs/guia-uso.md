@@ -128,9 +128,11 @@ La ventana tiene una barra lateral con vistas separadas:
   escaneo.
 
 - Los archivos grandes se filtran por una muestra de cabeza y cola antes de
-  hashearse completos; la búsqueda de duplicados tiene un plazo de 15 s y
-  avisa si quedó parcial. El recorrido y el hashing se pueden cancelar en
-  cualquier momento con avance visible.
+  hashearse completos; en carpetas normales la búsqueda de duplicados se
+  completa y solo se limita a 15 s cuando hay muchísimos candidatos (más de
+  25.000). Si queda parcial, se avisa en **Resumen** y también en
+  **Duplicados**. El recorrido y el hashing se pueden cancelar en cualquier
+  momento con avance visible.
 
 Controles:
 
@@ -142,10 +144,12 @@ Controles:
   informe.
 - El pie de la barra lateral resume el estado del último escaneo.
 
-En carpetas muy grandes (por ejemplo `AppData\Local`), el informe se genera
-igual aunque la búsqueda de duplicados no alcance a revisar todos los
-candidatos en 15 s: queda una advertencia de resultado parcial y el resto de
-las secciones está completo.
+En carpetas con muchísimos archivos candidatos (por ejemplo `AppData\Local`),
+el informe se genera igual aunque la búsqueda de duplicados alcance el límite
+de 15 s: queda una advertencia visible de resultado parcial en **Resumen** y en
+**Duplicados**, y el resto de las secciones está completo. En una carpeta común
+como Descargas o un proyecto la búsqueda se completa aunque tarde algunos
+segundos más, para no dejar copias sin listar.
 
 Para ver consumo de aplicaciones del usuario, elegí **Perfil (apps)**.
 
