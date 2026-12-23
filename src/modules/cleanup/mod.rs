@@ -10,18 +10,19 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use chrono::Utc;
 use serde::Serialize;
 
-use crate::core::duplicates::find_duplicates;
+use crate::core::duplicates::{DuplicateLimits, find_duplicates_controlled};
 use crate::core::inventory::{FileEntry, is_link_like};
 use crate::core::safe_ops::is_within;
 use crate::jobs::JobContext;
 
 const TOP_FILES: usize = 50;
 const DEFAULT_MAX_FILES: u64 = 200_000;
+const DUPLICATE_TIME_BUDGET: Duration = Duration::from_secs(15);
 const DEV_CACHE_NAMES: &[&str] = &[
     "node_modules",
     ".venv",
@@ -119,6 +120,7 @@ struct Accumulator {
     warnings: Vec<String>,
     skipped_links: u64,
     skipped_system: u64,
+    limit_warned: bool,
 }
 
 #[derive(Default)]
@@ -200,8 +202,37 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
     let mut duplicate_bytes = 0_u64;
     if options.include_duplicates && !accumulator.entries.is_empty() {
         context.set_phase("buscando duplicados");
-        context.set_progress(accumulator.files, None);
-        let scan = find_duplicates(&accumulator.entries, &[]);
+        context.set_progress(0, None);
+        let cancel = context.cancel_flag();
+        let limits = DuplicateLimits {
+            deadline: Some(Instant::now() + DUPLICATE_TIME_BUDGET),
+        };
+        let mut last_progress = Instant::now();
+        let mut last_total: Option<usize> = None;
+        let scan = find_duplicates_controlled(
+            &accumulator.entries,
+            &[],
+            limits,
+            Some(&cancel),
+            |done, total| {
+                if last_total != Some(total)
+                    || done == 0
+                    || done == total
+                    || last_progress.elapsed() >= Duration::from_millis(100)
+                {
+                    context.set_progress(done as u64, Some(total as u64));
+                    last_progress = Instant::now();
+                    last_total = Some(total);
+                }
+            },
+        );
+        context.check_cancelled()?;
+        if scan.incomplete {
+            accumulator.warnings.push(format!(
+                "Búsqueda de duplicados incompleta por límite de tiempo ({} s); el resto del informe está completo",
+                DUPLICATE_TIME_BUDGET.as_secs()
+            ));
+        }
         for warning in scan.warnings {
             accumulator
                 .warnings
@@ -279,6 +310,10 @@ fn walk(
     accumulator: &mut Accumulator,
 ) -> Result<(), String> {
     context.check_cancelled()?;
+    if accumulator.files >= max_files {
+        warn_limit(accumulator, max_files);
+        return Ok(());
+    }
     let read_dir = match fs::read_dir(directory) {
         Ok(read_dir) => read_dir,
         Err(error) => {
@@ -292,6 +327,10 @@ fn walk(
 
     for item in read_dir {
         context.check_cancelled()?;
+        if accumulator.files >= max_files {
+            warn_limit(accumulator, max_files);
+            return Ok(());
+        }
         let item = match item {
             Ok(item) => item,
             Err(error) => {
@@ -339,6 +378,10 @@ fn walk(
                 accumulator.files = accumulator.files.saturating_add(files);
                 accumulator.bytes = accumulator.bytes.saturating_add(bytes);
                 context.set_progress(accumulator.files, None);
+                if accumulator.files >= max_files {
+                    warn_limit(accumulator, max_files);
+                    return Ok(());
+                }
                 continue;
             }
             if is_browser_cache(&path) {
@@ -348,6 +391,10 @@ fn walk(
                 accumulator.files = accumulator.files.saturating_add(files);
                 accumulator.bytes = accumulator.bytes.saturating_add(bytes);
                 context.set_progress(accumulator.files, None);
+                if accumulator.files >= max_files {
+                    warn_limit(accumulator, max_files);
+                    return Ok(());
+                }
                 continue;
             }
             walk(
@@ -362,13 +409,6 @@ fn walk(
         }
         if !file_type.is_file() {
             continue;
-        }
-        if accumulator.files >= max_files {
-            accumulator.warnings.push(format!(
-                "límite de {} archivos alcanzado; el reporte es parcial",
-                max_files
-            ));
-            return Ok(());
         }
         let metadata = match item.metadata() {
             Ok(metadata) => metadata,
@@ -403,6 +443,15 @@ fn walk(
         }
     }
     Ok(())
+}
+
+fn warn_limit(accumulator: &mut Accumulator, max_files: u64) {
+    if !accumulator.limit_warned {
+        accumulator.limit_warned = true;
+        accumulator.warnings.push(format!(
+            "límite de {max_files} archivos alcanzado; el reporte es parcial"
+        ));
+    }
 }
 
 fn directory_size(
@@ -446,9 +495,6 @@ fn directory_size(
         {
             files += 1;
             bytes = bytes.saturating_add(metadata.len());
-            if files.is_multiple_of(100) {
-                context.set_progress(accumulator.files + files, None);
-            }
         }
         if files >= max_files {
             break;

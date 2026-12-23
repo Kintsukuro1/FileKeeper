@@ -29,6 +29,7 @@ pub struct ScanState<'a> {
     pub scanning: bool,
     pub status: &'a str,
     pub has_report: bool,
+    pub progress: Option<f32>,
 }
 
 pub fn overview(ui: &mut Ui, report: &CleanupReport, view: &mut View) {
@@ -742,7 +743,13 @@ pub fn docker(ui: &mut Ui, report: &CleanupReport, view: &mut View) -> Action {
     Action::None
 }
 
-pub fn no_report(ui: &mut Ui, view: &mut View, scanning: bool, status: &str) {
+pub fn no_report(
+    ui: &mut Ui,
+    view: &mut View,
+    scanning: bool,
+    status: &str,
+    progress: Option<f32>,
+) {
     if scanning {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -751,12 +758,16 @@ pub fn no_report(ui: &mut Ui, view: &mut View, scanning: bool, status: &str) {
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Recorriendo la carpeta…")
+                        RichText::new("Escaneando la carpeta…")
                             .size(16.0)
                             .strong()
                             .color(theme::TEXT),
                     );
                     ui.label(RichText::new(status).size(12.5).color(theme::MUTED));
+                    if let Some(progress) = progress {
+                        ui.add_space(8.0);
+                        bar(ui, progress, theme::ACCENT);
+                    }
                 });
             });
         });
@@ -851,6 +862,10 @@ pub fn scan(ui: &mut Ui, state: &mut ScanState<'_>, view: &mut View) -> Action {
                 ui.add(egui::Spinner::new().size(18.0).color(theme::ACCENT));
                 ui.label(RichText::new(state.status).size(13.0).color(theme::TEXT));
             });
+            if let Some(progress) = state.progress {
+                ui.add_space(10.0);
+                bar(ui, progress, theme::ACCENT);
+            }
         } else if state.has_report {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());

@@ -134,6 +134,12 @@ impl FileKeeperApp {
         self.job_id.is_some()
     }
 
+    fn scan_fraction(&self) -> Option<f32> {
+        let job = self.jobs.get(self.job_id.as_deref()?)?;
+        let total = job.total?;
+        (total > 0).then(|| (job.done as f32 / total as f32).clamp(0.0, 1.0))
+    }
+
     fn start_scan(&mut self, ctx: &egui::Context) {
         let root = PathBuf::from(self.root.trim());
         if !root.is_dir() {
@@ -203,7 +209,7 @@ impl FileKeeperApp {
                     if let Some(id) = &self.job_id
                         && let Some(job) = self.jobs.get(id)
                     {
-                        self.status = format!("{} · {} archivos…", job.phase, fmt_count(job.done));
+                        self.status = progress_text(&job.phase, job.done, job.total);
                     }
                     ctx.request_repaint_after(Duration::from_millis(120));
                 }
@@ -237,7 +243,7 @@ impl FileKeeperApp {
                 .job_id
                 .as_ref()
                 .and_then(|id| self.jobs.get(id))
-                .map(|job| format!("{} · {} archivos", job.phase, fmt_count(job.done)))
+                .map(|job| progress_text(&job.phase, job.done, job.total))
                 .unwrap_or_else(|| "Preparando el escaneo…".into());
             return (theme::ACCENT, "Escaneando…".into(), detail);
         }
@@ -415,6 +421,8 @@ impl FileKeeperApp {
         match self.view {
             View::Scan => {
                 let scanning = self.scanning();
+                let progress = self.scan_fraction();
+                let has_report = self.report.is_some();
                 let mut state = views::ScanState {
                     root: &mut self.root,
                     include_duplicates: &mut self.include_duplicates,
@@ -422,7 +430,8 @@ impl FileKeeperApp {
                     downloads_root: &self.downloads_root,
                     scanning,
                     status: &self.status,
-                    has_report: self.report.is_some(),
+                    has_report,
+                    progress,
                 };
                 views::scan(ui, &mut state, &mut self.view)
             }
@@ -449,7 +458,8 @@ impl FileKeeperApp {
                 },
                 None => {
                     let scanning = self.scanning();
-                    views::no_report(ui, &mut self.view, scanning, &self.status);
+                    let progress = self.scan_fraction();
+                    views::no_report(ui, &mut self.view, scanning, &self.status, progress);
                     views::Action::None
                 }
             },
@@ -488,6 +498,18 @@ impl eframe::App for FileKeeperApp {
                     .inner_margin(Margin::same(26)),
             )
             .show(ui, |ui| self.main_panel(ui));
+    }
+}
+
+fn progress_text(phase: &str, done: u64, total: Option<u64>) -> String {
+    match total {
+        Some(total) if total > 0 => format!(
+            "{} · {} de {} archivos…",
+            phase,
+            fmt_count(done.min(total)),
+            fmt_count(total)
+        ),
+        _ => format!("{} · {} archivos…", phase, fmt_count(done)),
     }
 }
 

@@ -5,9 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Instant, SystemTime};
 
-use crate::core::hashing::sha256_file;
+use crate::core::hashing::{SMALL_FILE_BYTES, sample_signature, sha256_file_controlled};
 use crate::core::inventory::FileEntry;
 
 pub type HashCache = HashMap<PathBuf, (SystemTime, u64, String)>;
@@ -27,6 +28,8 @@ pub struct DuplicateScan {
     pub hashes: HashMap<PathBuf, String>,
     pub warnings: Vec<(PathBuf, String)>,
     pub hashed: usize,
+    /// Se alcanzó el plazo antes de revisar todos los candidatos.
+    pub incomplete: bool,
 }
 
 impl DuplicateScan {
@@ -38,9 +41,21 @@ impl DuplicateScan {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DuplicateLimits {
+    pub deadline: Option<Instant>,
+}
+
 pub fn find_duplicates(candidates: &[FileEntry], archive: &[FileEntry]) -> DuplicateScan {
     let mut cache = HashCache::new();
-    find_duplicates_cached(candidates, archive, &mut cache)
+    find_duplicates_inner(
+        candidates,
+        archive,
+        &mut cache,
+        DuplicateLimits::default(),
+        None,
+        &mut |_, _| {},
+    )
 }
 
 /// Igual que `find_duplicates`, reusando hashes ya calculados. El cache se
@@ -50,6 +65,56 @@ pub fn find_duplicates_cached(
     archive: &[FileEntry],
     cache: &mut HashCache,
 ) -> DuplicateScan {
+    find_duplicates_inner(
+        candidates,
+        archive,
+        cache,
+        DuplicateLimits::default(),
+        None,
+        &mut |_, _| {},
+    )
+}
+
+/// Búsqueda de duplicados con plazo opcional, cancelación cooperativa y
+/// avance `(procesados, total)`. Los archivos grandes se filtran por una
+/// muestra de cabeza y cola antes de hashearlos completos.
+pub fn find_duplicates_controlled<F>(
+    candidates: &[FileEntry],
+    archive: &[FileEntry],
+    limits: DuplicateLimits,
+    cancel: Option<&AtomicBool>,
+    mut on_progress: F,
+) -> DuplicateScan
+where
+    F: FnMut(usize, usize),
+{
+    let mut cache = HashCache::new();
+    find_duplicates_inner(
+        candidates,
+        archive,
+        &mut cache,
+        limits,
+        cancel,
+        &mut on_progress,
+    )
+}
+
+fn stopped(cancel: Option<&AtomicBool>, deadline: Option<Instant>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::Relaxed))
+        || deadline.is_some_and(|deadline| Instant::now() >= deadline)
+}
+
+fn find_duplicates_inner<F>(
+    candidates: &[FileEntry],
+    archive: &[FileEntry],
+    cache: &mut HashCache,
+    limits: DuplicateLimits,
+    cancel: Option<&AtomicBool>,
+    on_progress: &mut F,
+) -> DuplicateScan
+where
+    F: FnMut(usize, usize),
+{
     let mut unique: HashMap<&Path, &FileEntry> = HashMap::new();
     for entry in candidates.iter().chain(archive.iter()) {
         if entry.error.is_some() || entry.size == 0 {
@@ -64,46 +129,141 @@ pub fn find_duplicates_cached(
         by_size.entry(entry.size).or_default().push(entry);
     }
 
-    let mut scan = DuplicateScan::default();
-    for entries in by_size.into_values() {
-        if entries.len() < 2 {
-            continue;
-        }
+    let mut groups: Vec<(u64, Vec<&FileEntry>)> = by_size
+        .into_iter()
+        .filter(|(_, entries)| entries.len() >= 2)
+        .collect();
+    groups.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+    let total_candidates: usize = groups.iter().map(|(_, entries)| entries.len()).sum();
 
-        let mut by_digest: HashMap<String, Vec<&FileEntry>> = HashMap::new();
-        for entry in entries {
+    let mut scan = DuplicateScan::default();
+    on_progress(0, total_candidates);
+    if groups.is_empty() {
+        return scan;
+    }
+
+    let mut full_groups: Vec<HashMap<String, Vec<&FileEntry>>> =
+        groups.iter().map(|_| HashMap::new()).collect();
+    let mut samples: Vec<HashMap<String, Vec<&FileEntry>>> =
+        groups.iter().map(|_| HashMap::new()).collect();
+    let mut processed = 0usize;
+
+    // Fase 1: cache, archivos chicos completos y muestra de los grandes.
+    'phase1: for (index, (_, entries)) in groups.iter().enumerate() {
+        for &entry in entries {
+            if stopped(cancel, limits.deadline) {
+                scan.incomplete = true;
+                break 'phase1;
+            }
             let cached = cache.get(&entry.path).and_then(|(mtime, size, digest)| {
                 (*mtime == entry.mtime && *size == entry.size).then(|| digest.clone())
             });
-            let sha256 = match cached {
-                Some(digest) => {
-                    scan.hashed += 1;
-                    digest
-                }
-                None => match sha256_file(&entry.path) {
-                    Ok(result) if result.stable => {
+            if let Some(digest) = cached {
+                scan.hashed += 1;
+                scan.hashes.insert(entry.path.clone(), digest.clone());
+                full_groups[index].entry(digest).or_default().push(entry);
+            } else if entry.size <= SMALL_FILE_BYTES {
+                match sha256_file_controlled(&entry.path, cancel, limits.deadline) {
+                    Ok(Some(result)) if result.stable => {
                         scan.hashed += 1;
                         cache.insert(
                             entry.path.clone(),
                             (entry.mtime, entry.size, result.sha256.clone()),
                         );
-                        result.sha256
+                        scan.hashes
+                            .insert(entry.path.clone(), result.sha256.clone());
+                        full_groups[index]
+                            .entry(result.sha256)
+                            .or_default()
+                            .push(entry);
                     }
-                    Ok(_) => {
+                    Ok(Some(_)) => {
                         scan.warnings
                             .push((entry.path.clone(), "cambió mientras se hasheaba".into()));
-                        continue;
+                    }
+                    Ok(None) => {
+                        scan.incomplete = true;
+                        break 'phase1;
                     }
                     Err(error) => {
                         scan.warnings.push((entry.path.clone(), error.to_string()));
-                        continue;
                     }
-                },
-            };
-            scan.hashes.insert(entry.path.clone(), sha256.clone());
-            by_digest.entry(sha256).or_default().push(entry);
+                }
+            } else {
+                match sample_signature(&entry.path) {
+                    Ok(signature) => {
+                        samples[index].entry(signature).or_default().push(entry);
+                    }
+                    Err(error) => {
+                        scan.warnings.push((entry.path.clone(), error.to_string()));
+                    }
+                }
+            }
+            processed += 1;
+            on_progress(processed, total_candidates);
         }
+    }
 
+    // Fase 2: SHA-256 completo solo para muestras que comparten tamaño y firma.
+    if !scan.incomplete {
+        let pending_full: usize = samples
+            .iter()
+            .flat_map(|buckets| buckets.values())
+            .filter(|bucket| bucket.len() >= 2)
+            .map(|bucket| bucket.len())
+            .sum();
+        let total_work = total_candidates + pending_full;
+        on_progress(total_candidates, total_work);
+        let mut done = total_candidates;
+        'phase2: for (index, buckets) in samples.iter().enumerate() {
+            for bucket in buckets.values() {
+                if bucket.len() < 2 {
+                    continue;
+                }
+                for &entry in bucket {
+                    if stopped(cancel, limits.deadline) {
+                        scan.incomplete = true;
+                        break 'phase2;
+                    }
+                    match sha256_file_controlled(&entry.path, cancel, limits.deadline) {
+                        Ok(Some(result)) if result.stable => {
+                            scan.hashed += 1;
+                            cache.insert(
+                                entry.path.clone(),
+                                (entry.mtime, entry.size, result.sha256.clone()),
+                            );
+                            scan.hashes
+                                .insert(entry.path.clone(), result.sha256.clone());
+                            full_groups[index]
+                                .entry(result.sha256)
+                                .or_default()
+                                .push(entry);
+                        }
+                        Ok(Some(_)) => {
+                            scan.warnings
+                                .push((entry.path.clone(), "cambió mientras se hasheaba".into()));
+                        }
+                        Ok(None) => {
+                            scan.incomplete = true;
+                            break 'phase2;
+                        }
+                        Err(error) => {
+                            scan.warnings.push((entry.path.clone(), error.to_string()));
+                        }
+                    }
+                    done += 1;
+                    on_progress(done, total_work);
+                }
+            }
+        }
+        if scan.incomplete {
+            on_progress(done, total_work);
+        }
+    } else {
+        on_progress(processed, total_candidates);
+    }
+
+    for by_digest in full_groups {
         for (sha256, same) in by_digest {
             if same.len() < 2 {
                 continue;
@@ -164,6 +324,8 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::time::{Duration, UNIX_EPOCH};
+
+    use crate::core::hashing::sha256_file;
 
     fn entry(path: &Path) -> FileEntry {
         let metadata = fs::metadata(path).unwrap();
@@ -394,6 +556,87 @@ mod tests {
 
         assert_eq!(scan.hashes[&first_entry.path], real_sha);
         assert_eq!(scan.hashes[&second_entry.path], "hash-viejo");
+        assert!(scan.groups.is_empty());
+    }
+
+    #[test]
+    fn detecta_identicos_grandes_con_muestra() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("a.bin");
+        let second = root.path().join("b.bin");
+        let content: Vec<u8> = (0..(SMALL_FILE_BYTES as usize * 2))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        fs::write(&first, &content).unwrap();
+        fs::write(&second, &content).unwrap();
+
+        let scan = find_duplicates(&[entry(&first), entry(&second)], &[]);
+
+        assert_eq!(scan.groups.len(), 1);
+        assert_eq!(scan.hashed, 2);
+        assert!(!scan.incomplete);
+    }
+
+    #[test]
+    fn descarta_grandes_distintos_por_muestra_sin_hash_completo() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("a.bin");
+        let second = root.path().join("b.bin");
+        let size = SMALL_FILE_BYTES as usize * 2;
+        let a = vec![1_u8; size];
+        let mut b = vec![1_u8; size];
+        b[size - 1] = 2;
+        fs::write(&first, &a).unwrap();
+        fs::write(&second, &b).unwrap();
+
+        let scan = find_duplicates(&[entry(&first), entry(&second)], &[]);
+
+        assert!(scan.groups.is_empty());
+        assert_eq!(scan.hashed, 0);
+        assert!(scan.hashes.is_empty());
+    }
+
+    #[test]
+    fn marca_incompleto_si_vencio_el_plazo() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("a.txt");
+        let second = root.path().join("b.txt");
+        fs::write(&first, "mismo").unwrap();
+        fs::write(&second, "mismo").unwrap();
+        let expired = Instant::now() - Duration::from_secs(1);
+
+        let scan = find_duplicates_controlled(
+            &[entry(&first), entry(&second)],
+            &[],
+            DuplicateLimits {
+                deadline: Some(expired),
+            },
+            None,
+            |_, _| {},
+        );
+
+        assert!(scan.incomplete);
+        assert!(scan.groups.is_empty());
+    }
+
+    #[test]
+    fn cancelacion_corta_la_busqueda() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("a.txt");
+        let second = root.path().join("b.txt");
+        fs::write(&first, "mismo").unwrap();
+        fs::write(&second, "mismo").unwrap();
+        let cancelled = AtomicBool::new(true);
+
+        let scan = find_duplicates_controlled(
+            &[entry(&first), entry(&second)],
+            &[],
+            DuplicateLimits::default(),
+            Some(&cancelled),
+            |_, _| {},
+        );
+
+        assert!(scan.incomplete);
         assert!(scan.groups.is_empty());
     }
 }
