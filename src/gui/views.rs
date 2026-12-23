@@ -8,7 +8,7 @@ use eframe::egui::{self, Align, Color32, Label, Layout, RichText, Sense, Ui, vec
 use super::theme;
 use super::widgets::{
     self, badge, bar, bar_row, caption, card, card_title, empty_state, file_name, link_button,
-    metric_card, path_row, primary_button, secondary_button,
+    metric_card, primary_button, secondary_button,
 };
 use super::{View, fmt_bytes, fmt_count};
 use crate::modules::cleanup::{CleanupReport, TopFile};
@@ -342,90 +342,6 @@ fn files_preview(ui: &mut Ui, report: &CleanupReport, view: &mut View) {
             });
         }
     });
-}
-
-pub fn duplicates(ui: &mut Ui, report: &CleanupReport, view: &mut View) {
-    if report.duplicates.is_empty() {
-        if empty_state(
-            ui,
-            "Sin duplicados exactos",
-            "No se encontraron archivos idénticos en este informe. Verificá que «Buscar duplicados exactos» esté activado y volvé a escanear.",
-            Some("Ir a Escaneo"),
-        ) {
-            *view = View::Scan;
-        }
-        return;
-    }
-
-    let copies: usize = report
-        .duplicates
-        .iter()
-        .map(|group| group.copies.len())
-        .sum();
-    ui.columns(3, |cols| {
-        metric_card(
-            &mut cols[0],
-            "Espacio recuperable",
-            &fmt_bytes(report.duplicate_bytes),
-            "conservando una copia de cada grupo",
-            theme::AMBER,
-        );
-        metric_card(
-            &mut cols[1],
-            "Grupos duplicados",
-            &report.duplicates.len().to_string(),
-            "archivos con contenido idéntico",
-            theme::ACCENT,
-        );
-        metric_card(
-            &mut cols[2],
-            "Copias adicionales",
-            &fmt_count(copies as u64),
-            "podrían quedar solo como original",
-            theme::PURPLE,
-        );
-    });
-
-    ui.add_space(16.0);
-    let limit = report.duplicates.len().min(50);
-    let mut groups: Vec<_> = report.duplicates.iter().collect();
-    groups.sort_by_key(|group| std::cmp::Reverse(group.size));
-    for (index, group) in groups.iter().take(limit).enumerate() {
-        card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let title = format!(
-                "{}  ·  {}  ·  {}",
-                file_name(&group.keeper),
-                fmt_bytes(group.size),
-                copies_label(group.copies.len())
-            );
-            egui::CollapsingHeader::new(
-                RichText::new(title).size(14.0).strong().color(theme::TEXT),
-            )
-            .id_salt(("duplicate", index))
-            .default_open(index == 0)
-            .show(ui, |ui| {
-                ui.add_space(6.0);
-                path_row(ui, "Original", theme::GREEN, &group.keeper);
-                ui.add_space(4.0);
-                for copy in &group.copies {
-                    path_row(ui, "Copia", theme::AMBER, copy);
-                    ui.add_space(4.0);
-                }
-            });
-        });
-        ui.add_space(10.0);
-    }
-    if report.duplicates.len() > limit {
-        caption(
-            ui,
-            &format!(
-                "Mostrando los primeros {} de {} grupos.",
-                limit,
-                report.duplicates.len()
-            ),
-        );
-    }
 }
 
 pub fn files(ui: &mut Ui, report: &CleanupReport, view: &mut View) {

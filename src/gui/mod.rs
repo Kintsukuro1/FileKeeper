@@ -5,6 +5,7 @@
 //! El escaneo corre en un job en segundo plano.
 
 mod apps;
+mod duplicates;
 mod theme;
 mod views;
 mod widgets;
@@ -112,6 +113,7 @@ struct FileKeeperApp {
     auto_started: bool,
     view: View,
     apps_state: apps::AppsState,
+    duplicates_state: duplicates::DuplicatesState,
 }
 
 impl FileKeeperApp {
@@ -130,6 +132,7 @@ impl FileKeeperApp {
             auto_started: false,
             view: View::Overview,
             apps_state: apps::AppsState::default(),
+            duplicates_state: duplicates::DuplicatesState::default(),
         }
     }
 
@@ -453,14 +456,25 @@ impl FileKeeperApp {
                 };
                 views::scan(ui, &mut state, &mut self.view)
             }
+            View::Duplicates => {
+                if let Some(report) = self.report.as_ref() {
+                    let rescan = self.duplicates_state.view(ui, report, &mut self.view);
+                    if rescan && !self.scanning() {
+                        views::Action::StartScan
+                    } else {
+                        views::Action::None
+                    }
+                } else {
+                    let scanning = self.scanning();
+                    let progress = self.scan_fraction();
+                    views::no_report(ui, &mut self.view, scanning, &self.status, progress);
+                    views::Action::None
+                }
+            }
             view => match self.report.as_ref() {
                 Some(report) => match view {
                     View::Overview => {
                         views::overview(ui, report, &mut self.view);
-                        views::Action::None
-                    }
-                    View::Duplicates => {
-                        views::duplicates(ui, report, &mut self.view);
                         views::Action::None
                     }
                     View::Files => {
@@ -468,7 +482,7 @@ impl FileKeeperApp {
                         views::Action::None
                     }
                     View::Docker => views::docker(ui, report, &mut self.view),
-                    View::Apps | View::Scan => unreachable!(),
+                    View::Apps | View::Duplicates | View::Scan => unreachable!(),
                 },
                 None => {
                     let scanning = self.scanning();

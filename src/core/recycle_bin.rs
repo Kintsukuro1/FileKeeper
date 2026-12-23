@@ -5,21 +5,43 @@
 
 use std::path::{Component, Path, PathBuf};
 
-/// Comprueba que la carpeta se pueda mover a la papelera sin tocar rutas
+/// Comprueba que una carpeta se pueda mover a la papelera sin tocar rutas
 /// críticas de Windows ni la raíz de una unidad.
 pub fn validate_removable(source: &Path) -> Result<PathBuf, String> {
-    let metadata = std::fs::symlink_metadata(source)
-        .map_err(|_| "La carpeta detectada ya no existe o no se puede leer.".to_string())?;
+    validate_entry(source, true)
+}
+
+/// Igual que `validate_removable`, pero para archivos (copias duplicadas).
+pub fn validate_removable_file(source: &Path) -> Result<PathBuf, String> {
+    validate_entry(source, false)
+}
+
+fn validate_entry(source: &Path, expected_dir: bool) -> Result<PathBuf, String> {
+    let missing = if expected_dir {
+        "La carpeta detectada ya no existe o no se puede leer."
+    } else {
+        "La copia ya no existe o no se puede leer."
+    };
+    let metadata = std::fs::symlink_metadata(source).map_err(|_| missing.to_string())?;
     if metadata.file_type().is_symlink() || crate::core::inventory::is_link_like(source) {
         return Err(
             "La ubicación es un enlace o punto de unión; no se mueve por seguridad.".into(),
         );
     }
-    if !metadata.is_dir() {
-        return Err("La ubicación detectada no es una carpeta.".into());
+    let matches_kind = if expected_dir {
+        metadata.is_dir()
+    } else {
+        metadata.is_file()
+    };
+    if !matches_kind {
+        return Err(if expected_dir {
+            "La ubicación detectada no es una carpeta.".into()
+        } else {
+            "La ubicación detectada no es un archivo.".into()
+        });
     }
     let canonical = std::fs::canonicalize(source)
-        .map_err(|error| format!("No se pudo resolver la carpeta: {error}"))?;
+        .map_err(|error| format!("No se pudo resolver la ubicación: {error}"))?;
     let target = crate::core::safe_ops::strip_verbatim(&canonical);
     validate_protected(&target)?;
     Ok(target)
@@ -29,6 +51,13 @@ pub fn validate_removable(source: &Path) -> Result<PathBuf, String> {
 /// Requiere confirmación previa en la interfaz.
 pub fn move_to_recycle_bin(source: &Path) -> Result<(), String> {
     let target = validate_removable(source)?;
+    imp::recycle(&target)
+}
+
+/// Envía un archivo a la Papelera de Windows usando la API del shell.
+/// Requiere confirmación previa en la interfaz.
+pub fn move_file_to_recycle_bin(source: &Path) -> Result<(), String> {
+    let target = validate_removable_file(source)?;
     imp::recycle(&target)
 }
 
@@ -171,7 +200,7 @@ mod imp {
 
         let mut source: Vec<u16> = target.as_os_str().encode_wide().collect();
         if source.contains(&0) {
-            return Err("La ruta de la carpeta no es válida.".into());
+            return Err("La ruta del elemento no es válida.".into());
         }
         source.push(0);
         source.push(0);
@@ -207,7 +236,7 @@ mod imp {
         }
         if target.exists() {
             return Err(
-                "Windows no movió la carpeta; puede estar en uso o requerir permisos de administrador."
+                "Windows no movió el elemento; puede estar en uso o requerir permisos de administrador."
                     .into(),
             );
         }
@@ -219,14 +248,14 @@ mod imp {
             0x71 => {
                 "acceso denegado; probá cerrar la aplicación o ejecutar con permisos suficientes"
             }
-            0x78 => "acceso denegado a la carpeta",
-            0x79 => "la carpeta está en uso o no se encontró",
+            0x78 => "acceso denegado",
+            0x79 => "el elemento está en uso o no se encontró",
             0x7C => "ruta no válida",
             0x20 => "demasiados archivos abiertos",
             0x08 => "memoria insuficiente",
             _ => "error del shell de Windows",
         };
-        format!("Windows no pudo mover la carpeta a la papelera ({detail}; código 0x{code:X}).")
+        format!("Windows no pudo mover el elemento a la papelera ({detail}; código 0x{code:X}).")
     }
 }
 
@@ -273,5 +302,12 @@ mod tests {
         let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
         let root = PathBuf::from(format!("{drive}\\"));
         assert!(validate_removable(&root).is_err());
+
+        let copy = dir.path().join("copia.bin");
+        fs::write(&copy, "copia").unwrap();
+        assert!(validate_removable_file(&copy).is_ok());
+        assert!(validate_removable(&copy).is_err());
+        assert!(validate_removable_file(&cache).is_err());
+        assert!(validate_removable_file(&dir.path().join("no-existe.bin")).is_err());
     }
 }
