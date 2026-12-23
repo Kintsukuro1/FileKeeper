@@ -42,6 +42,8 @@ los datos y las operaciones reversibles antes de una publicación.
 ### Dashboard nativo
 
 - Ventana de escritorio Rust con `eframe`/`egui` (OpenGL local), sin navegador.
+- Barra lateral con vistas separadas (Resumen, Aplicaciones, Duplicados,
+  Archivos, Docker y Escaneo), tema oscuro, tarjetas y barras de consumo.
 - Espacio por aplicación (Chrome, Edge, Firefox, Node.js/npm, Rust/Cargo, Python,
   Gradle, Next.js/Nuxt, Temporales, Otros), por categoría, duplicados, top de
   archivos grandes y Docker.
@@ -71,7 +73,7 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 193 tests: 119 lib + 50 API + 24 CLI |
+| `cargo test` | 195 tests: 121 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |

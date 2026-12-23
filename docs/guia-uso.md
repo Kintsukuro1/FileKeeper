@@ -107,23 +107,32 @@ FILEKEEPER_UNPACK_ARCHIVES
 
 ## 3. Dashboard nativo (ventana Rust)
 
-Al abrir FileKeeper se muestra el **Dashboard**:
+La ventana tiene una barra lateral con vistas separadas:
 
-- **Archivos escaneados / Espacio total / Duplicados / Apps detectadas**.
-- **Consumo por aplicación:** Chrome, Edge, Firefox, Node.js/npm, Rust/Cargo,
-  Python, Gradle, Next.js/Nuxt, Temporales y Otros archivos, con barras.
-- **Categorías de limpieza:** temporales, cachés, cachés de navegador y su
-  riesgo; pasá el mouse para ver la explicación.
-- **Duplicados:** grupos con original y copias, tamaño y botón **Abrir carpeta**.
-- **Archivos más grandes:** top con marca `dup` y botón **Abrir carpeta**.
+- **Resumen:** tarjetas con espacio total, archivos, duplicados y apps
+  detectadas; consumo por aplicación, categorías de limpieza (con riesgo y
+  explicación al pasar el mouse), duplicados y archivos grandes con acceso a
+  cada sección.
+- **Aplicaciones:** consumo detallado por app y porcentaje del espacio
+  escaneado.
+- **Duplicados:** espacio recuperable, grupos con original y copias, tamaño y
+  botón **Abrir carpeta**.
+- **Archivos:** archivos más grandes con ruta, tamaño, marca `dup` y botón
+  **Abrir carpeta**.
 - **Docker:** imágenes, contenedores, volúmenes locales y build cache; los
   volúmenes solo se muestran como advertencia.
+- **Escaneo:** carpeta a analizar, accesos rápidos, opciones y estado del
+  escaneo.
 
 Controles:
 
-- **Escanear** lanza el análisis en segundo plano; **Cancelar** lo detiene.
-- **Descargas**, **Perfil (apps)** y **AppData Local** cambian la carpeta rápida.
-- **Buscar duplicados** e **Incluir Docker** ajustan el escaneo.
+- **Escanear** (cabecera o barra lateral) lanza el análisis en segundo plano;
+  **Cancelar** lo detiene.
+- **Descargas**, **Perfil (apps)** y **AppData Local** cambian la carpeta y
+  lanzan el escaneo.
+- **Buscar duplicados exactos** e **Incluir Docker (solo lectura)** ajustan el
+  informe.
+- El pie de la barra lateral resume el estado del último escaneo.
 
 Para ver consumo de aplicaciones del usuario, elegí **Perfil (apps)**.
 

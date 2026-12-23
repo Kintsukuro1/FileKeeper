@@ -26,7 +26,7 @@ servida por la misma API.
 | `modules/downloads` | Organize manual y watcher: clasificación, riesgo, duplicados y colisiones. Descompresión opt-in | Implementado |
 | `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte dry-run y cuarentena | Dry-run, Docker read-only y cuarentena |
 | `api` | Axum local: journal, escritura autenticada y UI | Implementado |
-| `src/gui.rs` | Ventana nativa Rust (eframe/egui) y dashboard de uso, duplicados y Docker | Implementado |
+| `src/gui/` | Ventana nativa Rust (eframe/egui): tema, widgets y vistas separadas (resumen, aplicaciones, duplicados, archivos, Docker y escaneo) | Implementado |
 | `frontend` | UI web de depuración en HTML/JS sin build | Implementado (se usa con `serve`) |
 
 ## 3. Flujo de Bandeja (idea 28)

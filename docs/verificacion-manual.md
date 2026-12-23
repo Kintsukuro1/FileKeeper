@@ -4,11 +4,11 @@ Estas comprobaciones requieren un entorno que no está disponible en la sesión 
 desarrollo: remoto/CI, una VM limpia y un lector de pantalla humano. Docker real
 ya se verificó localmente; los comandos de abajo permiten repetirlo.
 
-Estado local ya verificado: 193 tests Rust, 68 checks de UI web headless,
+Estado local ya verificado: 195 tests Rust, 68 checks de UI web headless,
 clippy/fmt, instalador local, CI de GitHub Actions, extracción real ZIP/7z/RAR,
 headers de API, rutas largas, solo lectura, archivos bloqueados, placeholders de
 OneDrive, zoom 200%, Docker Desktop 4.94.0 / engine 29.8.2 y ventana nativa con
-dashboard (captura visual revisada).
+vistas separadas (capturas visuales revisadas, incluso a tamaño mínimo).
 
 ## 1. CI en GitHub Actions
 
@@ -76,7 +76,7 @@ Comprobar:
 - [ ] Responde `filekeeper 0.1.0`.
 - [ ] Abrir el acceso directo abre la ventana nativa Rust sin consola ni navegador.
 - [ ] `start --tray` muestra el icono de bandeja y abre la ventana nativa.
-- [ ] El dashboard muestra apps, categorías, duplicados y el botón Abrir carpeta.
+- [ ] La ventana nativa muestra la barra lateral con Resumen, Aplicaciones, Duplicados, Archivos, Docker y Escaneo; el Resumen muestra apps, categorías, duplicados y el botón Abrir carpeta.
 - [ ] El icono de bandeja abre/enfoca la ventana y pausa/reanuda el watcher.
 - [ ] La raíz por defecto es `%USERPROFILE%\Downloads`.
 - [ ] Un archivo de prueba se clasifica y se puede deshacer.
