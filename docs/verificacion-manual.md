@@ -11,7 +11,8 @@ OneDrive, zoom 200%, Docker Desktop 4.94.0 / engine 29.8.2 y ventana nativa con
 vistas separadas (capturas visuales revisadas, incluso a tamaño mínimo),
 detalle de aplicaciones detectadas y envío de carpeta de prueba a la Papelera,
 y botón de envío masivo de copias duplicadas con confirmación, aviso visible de
-búsqueda parcial en Duplicados y envío de archivo de prueba a la Papelera.
+búsqueda parcial en Duplicados, envío por lotes en segundo plano y envío de
+archivo de prueba a la Papelera.
 
 ## 1. CI en GitHub Actions
 

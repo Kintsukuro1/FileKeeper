@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-22
-- **Commit:** `0875f9300ccfd0f2f5c4a06a1abf4a0375005dfb`
+- **Commit:** `31a274f3684e1776e789c065a85ec5755ad51a`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 7.304.191 bytes
-- **SHA-256:** `EF1EF5B5D9E900C3AF1CAB9092B91EF7E3633810DC5835CCDEA17698A5C8EF01`
+- **Tamaño:** 7.305.842 bytes
+- **SHA-256:** `09F10B716A4E552876125220A708BD28F61B204E15B24B5E2E86A9B06C8DF10C`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -59,7 +59,8 @@ los datos y las operaciones reversibles antes de una publicación.
   luego se re-escanea para actualizar el informe.
 - Vista **Duplicados** con **Enviar todas las copias a la papelera**: pide
   confirmación, conserva un original por grupo, valida cada copia y re-escanea
-  al terminar.
+  al terminar. La validación y el envío se hacen en segundo plano por lotes,
+  sin bloquear la ventana aunque haya miles de copias.
 - Las acciones de organizar/cuarentena siguen disponibles por CLI y por la UI
   web de depuración (`filekeeper serve`) mientras se portan a la ventana nativa.
 
@@ -91,6 +92,7 @@ los datos y las operaciones reversibles antes de una publicación.
 | Ventana nativa | capturas reales de las 6 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
 | Aplicaciones detectadas | detalle de app/caché del escaneo, modal de confirmación y envío de carpeta de prueba a la Papelera |
 | Duplicados | modal de confirmación, exclusión de originales y envío de copia de prueba a la Papelera |
+| Duplicados en Downloads | 792 grupos / 3.380 copias abren sin bloquear la ventana; envío por lotes de 25 copias y re-escaneo verificados |
 | Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
 | CI GitHub Actions | workflow CI en `main` (Rust tests, UI E2E, instalador y smoke test) |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |

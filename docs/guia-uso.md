@@ -193,10 +193,12 @@ una sola vez todas las copias de los grupos del informe actual:
   repetida.
 - Las copias se envían a la Papelera de Windows y al terminar se re-escanea
   automáticamente para actualizar el informe.
-- Si una copia ya no existe o no se puede resolver, el botón queda bloqueado
-  con el motivo; si una copia está en uso al moverla, se informa el error y el
-  resto continúa. El botón actúa sobre los grupos encontrados en este informe
-  (ver también la advertencia de búsqueda parcial en carpetas enormes).
+- La validación y el envío se hacen en segundo plano por lotes, así la ventana
+  sigue respondiendo aunque haya miles de copias. Si una copia ya no existe o
+  no se puede resolver, se informa el error; si una copia está en uso al
+  moverla, se informa y el resto continúa. El botón actúa sobre los grupos
+  encontrados en este informe (ver también la advertencia de búsqueda parcial
+  en carpetas enormes).
 
 ## 4. Bandeja: ordenar Descargas (CLI/UI web)
 
