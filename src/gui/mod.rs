@@ -6,6 +6,7 @@
 
 mod apps;
 mod duplicates;
+mod temp;
 mod theme;
 mod views;
 mod widgets;
@@ -28,6 +29,7 @@ const MAX_FILES: u64 = 200_000;
 pub enum View {
     Overview,
     Apps,
+    Temp,
     Duplicates,
     Files,
     Docker,
@@ -35,9 +37,10 @@ pub enum View {
 }
 
 impl View {
-    const ALL: [View; 6] = [
+    const ALL: [View; 7] = [
         View::Overview,
         View::Apps,
+        View::Temp,
         View::Duplicates,
         View::Files,
         View::Docker,
@@ -48,6 +51,7 @@ impl View {
         match self {
             View::Overview => "Resumen",
             View::Apps => "Aplicaciones",
+            View::Temp => "Temporales",
             View::Duplicates => "Duplicados",
             View::Files => "Archivos",
             View::Docker => "Docker",
@@ -59,6 +63,7 @@ impl View {
         match self {
             View::Overview => "Resumen",
             View::Apps => "Aplicaciones",
+            View::Temp => "Archivos temporales",
             View::Duplicates => "Duplicados",
             View::Files => "Archivos más grandes",
             View::Docker => "Docker",
@@ -70,6 +75,7 @@ impl View {
         match self {
             View::Overview => "Panorama del espacio en disco de la carpeta escaneada.",
             View::Apps => "Apps y cachés detectadas en la carpeta escaneada.",
+            View::Temp => "%TEMP% y Temp de Windows: analizá y liberá espacio temporal.",
             View::Duplicates => "Archivos idénticos que podrían liberar espacio.",
             View::Files => "Los archivos que más pesan dentro del escaneo.",
             View::Docker => "Contenedores, imágenes y cachés de Docker en modo solo lectura.",
@@ -113,6 +119,7 @@ struct FileKeeperApp {
     auto_started: bool,
     view: View,
     apps_state: apps::AppsState,
+    temp_state: temp::TempState,
     duplicates_state: duplicates::DuplicatesState,
 }
 
@@ -130,8 +137,13 @@ impl FileKeeperApp {
             error: None,
             status: String::new(),
             auto_started: false,
-            view: View::Overview,
+            view: if std::env::var("FILEKEEPER_GUI_VIEW").as_deref() == Ok("temp") {
+                View::Temp
+            } else {
+                View::Overview
+            },
             apps_state: apps::AppsState::default(),
+            temp_state: temp::TempState::default(),
             duplicates_state: duplicates::DuplicatesState::default(),
         }
     }
@@ -459,6 +471,10 @@ impl FileKeeperApp {
                 };
                 views::scan(ui, &mut state, &mut self.view)
             }
+            View::Temp => {
+                self.temp_state.view(ui);
+                views::Action::None
+            }
             View::Duplicates => {
                 if let Some(report) = self.report.as_ref() {
                     let rescan = self.duplicates_state.view(ui, report, &mut self.view);
@@ -488,7 +504,7 @@ impl FileKeeperApp {
                         views::Action::None
                     }
                     View::Docker => views::docker(ui, report, &mut self.view),
-                    View::Apps | View::Duplicates | View::Scan => unreachable!(),
+                    View::Apps | View::Temp | View::Duplicates | View::Scan => unreachable!(),
                 },
                 None => {
                     let scanning = self.scanning();

@@ -385,6 +385,18 @@ impl AppsState {
                                 .color(theme::TEXT),
                         );
                     });
+                } else if app.name == "Temporales" {
+                    ui.label(
+                        RichText::new(
+                            "Los archivos temporales se limpian desde la vista Temporales para borrar el contenido de %TEMP%.",
+                        )
+                        .size(12.0)
+                        .color(theme::AMBER),
+                    );
+                    ui.add_space(8.0);
+                    if secondary_button(ui, "Ir a Temporales").clicked() {
+                        *view = View::Temp;
+                    }
                 } else {
                     let (enabled, reason) = match &removal {
                         Some(Removal::Ready(_)) => (true, None),

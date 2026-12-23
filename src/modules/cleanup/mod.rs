@@ -5,6 +5,7 @@
 
 pub mod docker;
 pub mod quarantine;
+pub mod temp;
 
 use std::collections::HashMap;
 use std::env;
