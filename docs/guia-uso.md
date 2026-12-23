@@ -124,6 +124,11 @@ La ventana tiene una barra lateral con vistas separadas:
 - **Escaneo:** carpeta a analizar, accesos rápidos, opciones y estado del
   escaneo.
 
+- Los archivos grandes se filtran por una muestra de cabeza y cola antes de
+  hashearse completos; la búsqueda de duplicados tiene un plazo de 15 s y
+  avisa si quedó parcial. El recorrido y el hashing se pueden cancelar en
+  cualquier momento con avance visible.
+
 Controles:
 
 - **Escanear** (cabecera o barra lateral) lanza el análisis en segundo plano;
@@ -133,6 +138,11 @@ Controles:
 - **Buscar duplicados exactos** e **Incluir Docker (solo lectura)** ajustan el
   informe.
 - El pie de la barra lateral resume el estado del último escaneo.
+
+En carpetas muy grandes (por ejemplo `AppData\Local`), el informe se genera
+igual aunque la búsqueda de duplicados no alcance a revisar todos los
+candidatos en 15 s: queda una advertencia de resultado parcial y el resto de
+las secciones está completo.
 
 Para ver consumo de aplicaciones del usuario, elegí **Perfil (apps)**.
 

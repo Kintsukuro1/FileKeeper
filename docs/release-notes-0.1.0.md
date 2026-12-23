@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-22
-- **Commit:** `79a0fad9591fe8bbb0fff5f1f7e06aaf08155d82`
+- **Commit:** `e4ad5fe2bcda00bc6b8bf4d552cf0aae9df5abf3`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 7.256.191 bytes
-- **SHA-256:** `3C04C1C82481B6722C3CE147201B041B160FE88E5C67FCC07ED2C7FA3A6EF79D`
+- **Tamaño:** 7.265.552 bytes
+- **SHA-256:** `0A50D5A41F663610D82624A2EF18D5DAD77F23215B9B0B5208267523618703A1`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -49,6 +49,9 @@ los datos y las operaciones reversibles antes de una publicación.
   archivos grandes y Docker.
 - Escaneo en segundo plano con cancelación, atajos Descargas/Perfil/AppData Local
   y acciones para abrir la carpeta de cada archivo o duplicado.
+- En carpetas enormes la búsqueda de duplicados filtra por muestra, tiene un
+  plazo de 15 s y avisa si quedó parcial; el avance se muestra en la ventana y
+  se puede cancelar en cualquier momento.
 - Las acciones de organizar/cuarentena siguen disponibles por CLI y por la UI
   web de depuración (`filekeeper serve`) mientras se portan a la ventana nativa.
 
@@ -73,13 +76,13 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 195 tests: 121 lib + 50 API + 24 CLI |
+| `cargo test` | 201 tests: 127 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
 | Ventana nativa | capturas reales de las 6 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
 | Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
-| CI GitHub Actions | verde: run `51209671616` |
+| CI GitHub Actions | workflow CI en `main` (Rust tests, UI E2E, instalador y smoke test) |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |
 | Extracción real ZIP/7z/RAR | OK, con contenido clasificado y undo |
 | Headers de API | verificados contra el binario release |

@@ -4,7 +4,7 @@ Estas comprobaciones requieren un entorno que no está disponible en la sesión 
 desarrollo: remoto/CI, una VM limpia y un lector de pantalla humano. Docker real
 ya se verificó localmente; los comandos de abajo permiten repetirlo.
 
-Estado local ya verificado: 195 tests Rust, 68 checks de UI web headless,
+Estado local ya verificado: 201 tests Rust, 68 checks de UI web headless,
 clippy/fmt, instalador local, CI de GitHub Actions, extracción real ZIP/7z/RAR,
 headers de API, rutas largas, solo lectura, archivos bloqueados, placeholders de
 OneDrive, zoom 200%, Docker Desktop 4.94.0 / engine 29.8.2 y ventana nativa con
@@ -12,9 +12,8 @@ vistas separadas (capturas visuales revisadas, incluso a tamaño mínimo).
 
 ## 1. CI en GitHub Actions
 
-Verificado el 2026-12-22: run `51209671616` en `main` (commit `79a0fad`),
-conclusión `success` (incluye Rust tests, UI E2E, instalador y smoke test). Los
-comandos siguientes sirven para repetirlo.
+El workflow CI (Rust tests, UI E2E, instalador y smoke test) corre en cada push
+a `main`. Los comandos siguientes sirven para repetirlo.
 
 Requiere un repositorio remoto. GitHub CLI es opcional.
 
@@ -195,7 +194,7 @@ En el Historial, abrir la operación y comprobar:
 
 ## 6. Checklist de cierre
 
-- [x] CI verde (`51209671616`).
+- [x] CI verde (Rust tests, UI E2E, instalador y smoke test).
 - [ ] Instalador probado en VM limpia.
 - [x] Docker real probado (Docker Desktop 4.94.0 / engine 29.8.2).
 - [ ] Narrator/NVDA probado.

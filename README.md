@@ -56,7 +56,7 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - Bandeja del sistema con autoarranque opcional, datos en `%LOCALAPPDATA%` e
   instalador Inno Setup.
 
-195 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
+201 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
 claro y nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI
 de GitHub Actions limpios.
 

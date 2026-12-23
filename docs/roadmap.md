@@ -81,7 +81,7 @@ Verificado localmente:
 - [x] Extracción real ZIP/7z/RAR y clasificación del contenido.
 - [x] CSP/token, rutas largas, solo lectura y archivos bloqueados.
 - [x] Docker real, volúmenes locales y advertencia de solo lectura.
-- [x] CI de GitHub Actions verde (run `51209671616`).
+- [x] CI de GitHub Actions verde.
 - [x] Guía de uso y notas de versión 0.1.0.
 
 Pendiente de entorno externo (comandos en

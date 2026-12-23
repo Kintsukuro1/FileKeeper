@@ -19,7 +19,7 @@ servida por la misma API.
 | `core/inventory` | Recorrer raíces, juntar metadata, ignorar links y reparse points | Implementado, solo lectura |
 | `core/rules` | Clasificar por extensión y marcar riesgos | Implementado, v1 por extensión |
 | `core/hashing` | SHA-256 en streaming, con detección de archivos que cambian | Implementado |
-| `core/duplicates` | Agrupar por tamaño y confirmar duplicados por SHA-256 | Implementado |
+| `core/duplicates` | Agrupar por tamaño, muestra de cabeza/cola y SHA-256; búsqueda cancelable con plazo opcional | Implementado |
 | `core/safe_ops` | Planificar, validar y aplicar movimientos; nunca sobrescribir | Implementado; expuesto por CLI y API |
 | `core/journal` | Persistir operaciones, items y escaneos en SQLite | Implementado con reconciliación al abrir |
 | `core/archive` | Extraer ZIP/7z/RAR a staging; rechazar traversal, links, cifrado y límites | Implementado, opt-in |
