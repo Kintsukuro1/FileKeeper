@@ -64,6 +64,14 @@ pub struct AppUsage {
     pub name: String,
     pub files: u64,
     pub bytes: u64,
+    pub locations: Vec<AppLocation>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct AppLocation {
+    pub path: String,
+    pub files: u64,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -113,7 +121,7 @@ impl CleanupOptions {
 struct Accumulator {
     files: u64,
     bytes: u64,
-    apps: HashMap<&'static str, CategoryAccumulator>,
+    apps: HashMap<&'static str, AppAccumulator>,
     categories: HashMap<&'static str, CategoryAccumulator>,
     top: Vec<TopFile>,
     entries: Vec<FileEntry>,
@@ -127,6 +135,13 @@ struct Accumulator {
 struct CategoryAccumulator {
     files: u64,
     bytes: u64,
+}
+
+#[derive(Default)]
+struct AppAccumulator {
+    files: u64,
+    bytes: u64,
+    locations: Vec<AppLocation>,
 }
 
 pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupReport, String> {
@@ -190,6 +205,7 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
             name: name.to_string(),
             files: value.files,
             bytes: value.bytes,
+            locations: value.locations,
         })
         .collect();
     apps.sort_by_key(|app| std::cmp::Reverse(app.bytes));
@@ -374,7 +390,7 @@ fn walk(
             {
                 let (files, bytes) = directory_size(context, &path, max_files, accumulator)?;
                 add_category(accumulator, "caches", files, bytes);
-                add_app(accumulator, dev_cache_app(name), files, bytes);
+                add_app_location(accumulator, dev_cache_app(name), &path, files, bytes);
                 accumulator.files = accumulator.files.saturating_add(files);
                 accumulator.bytes = accumulator.bytes.saturating_add(bytes);
                 context.set_progress(accumulator.files, None);
@@ -387,7 +403,7 @@ fn walk(
             if is_browser_cache(&path) {
                 let (files, bytes) = directory_size(context, &path, max_files, accumulator)?;
                 add_category(accumulator, "caches_navegador", files, bytes);
-                add_app(accumulator, browser_cache_app(&path), files, bytes);
+                add_app_location(accumulator, browser_cache_app(&path), &path, files, bytes);
                 accumulator.files = accumulator.files.saturating_add(files);
                 accumulator.bytes = accumulator.bytes.saturating_add(bytes);
                 context.set_progress(accumulator.files, None);
@@ -513,6 +529,25 @@ fn add_app(accumulator: &mut Accumulator, name: &'static str, files: u64, bytes:
     let entry = accumulator.apps.entry(name).or_default();
     entry.files = entry.files.saturating_add(files);
     entry.bytes = entry.bytes.saturating_add(bytes);
+}
+
+fn add_app_location(
+    accumulator: &mut Accumulator,
+    name: &'static str,
+    path: &Path,
+    files: u64,
+    bytes: u64,
+) {
+    let entry = accumulator.apps.entry(name).or_default();
+    entry.files = entry.files.saturating_add(files);
+    entry.bytes = entry.bytes.saturating_add(bytes);
+    entry.locations.push(AppLocation {
+        path: crate::core::safe_ops::strip_verbatim(path)
+            .to_string_lossy()
+            .into_owned(),
+        files,
+        bytes,
+    });
 }
 
 fn dev_cache_app(name: &str) -> &'static str {
@@ -742,6 +777,14 @@ mod tests {
         assert_eq!(app("Google Chrome").bytes, 32);
         assert_eq!(app("Node.js / npm").bytes, 64);
         assert_eq!(app("Temporales").bytes, 128);
+        let chrome = app("Google Chrome");
+        assert_eq!(chrome.locations.len(), 1);
+        assert_eq!(chrome.locations[0].bytes, 32);
+        assert!(chrome.locations[0].path.ends_with("Cache"));
+        let node = app("Node.js / npm");
+        assert_eq!(node.locations.len(), 1);
+        assert!(node.locations[0].path.ends_with("node_modules"));
+        assert!(app("Temporales").locations.is_empty());
         assert!(
             report
                 .apps
