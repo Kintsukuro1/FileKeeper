@@ -115,6 +115,8 @@ La ventana tiene una barra lateral con vistas separadas:
   cada sección.
 - **Aplicaciones:** consumo detallado por app y porcentaje del espacio
   escaneado.
+- **Instaladas:** aplicaciones de escritorio registradas en Windows, con
+  búsqueda, tamaño estimado, ubicación y detalle al hacer clic.
 - **Duplicados:** espacio recuperable, grupos con original y copias, tamaño y
   botón **Abrir carpeta**.
 - **Archivos:** archivos más grandes con ruta, tamaño, marca `dup` y botón
@@ -145,6 +147,32 @@ candidatos en 15 s: queda una advertencia de resultado parcial y el resto de
 las secciones está completo.
 
 Para ver consumo de aplicaciones del usuario, elegí **Perfil (apps)**.
+
+### Aplicaciones instaladas
+
+La vista **Instaladas** lee las aplicaciones de escritorio registradas en las
+claves `Uninstall` de Windows (HKLM/HKCU, 32 y 64 bits), ordenadas por tamaño
+estimado de mayor a menor:
+
+- El buscador filtra por nombre, editor o ubicación.
+- Al hacer clic en una aplicación se muestra su nombre, editor/versión, espacio
+  estimado, ubicación y los botones **Abrir carpeta** y **Enviar a la
+  papelera**.
+- **Enviar a la papelera** pide confirmación y mueve la carpeta completa de
+  instalación a la Papelera de Windows, desde donde se puede restaurar. No
+  ejecuta el desinstalador oficial ni borra entradas del registro, servicios,
+  accesos directos o datos guardados en otras carpetas. Para una desinstalación
+  completa, usá **Configuración → Aplicaciones** de Windows.
+- Las apps de Microsoft Store/MSIX no se listan. El espacio es el tamaño
+  estimado que informa Windows; si falta, se muestra **Sin dato**.
+- Por seguridad se bloquean raíces de unidad, la carpeta de Windows, las
+  raíces de `Program Files`, `ProgramData`, `AppData` y del perfil, y
+  subcarpetas sensibles como `Common Files`, `WindowsApps`, `Package Cache` o
+  la Papelera. Tampoco se mueven carpetas compartidas, que contienen otra
+  aplicación instalada o que están dentro de otra aplicación.
+- Si la carpeta está en uso o requiere permisos de administrador (por ejemplo
+  `Program Files`), Windows devuelve el error, no se mueve nada y se muestra el
+  motivo en pantalla.
 
 ## 4. Bandeja: ordenar Descargas (CLI/UI web)
 

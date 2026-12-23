@@ -25,8 +25,9 @@ servida por la misma API.
 | `core/archive` | Extraer ZIP/7z/RAR a staging; rechazar traversal, links, cifrado y límites | Implementado, opt-in |
 | `modules/downloads` | Organize manual y watcher: clasificación, riesgo, duplicados y colisiones. Descompresión opt-in | Implementado |
 | `modules/cleanup` | Escaneo por categorías, espacio recuperable, reporte dry-run y cuarentena | Dry-run, Docker read-only y cuarentena |
+| `modules/installed_apps` | Listar apps de escritorio del registro de Windows y enviar su carpeta a la Papelera con validaciones | Implementado (apps de escritorio, sin MSIX) |
 | `api` | Axum local: journal, escritura autenticada y UI | Implementado |
-| `src/gui/` | Ventana nativa Rust (eframe/egui): tema, widgets y vistas separadas (resumen, aplicaciones, duplicados, archivos, Docker y escaneo) | Implementado |
+| `src/gui/` | Ventana nativa Rust (eframe/egui): tema, widgets y vistas separadas (resumen, aplicaciones, instaladas, duplicados, archivos, Docker y escaneo) | Implementado |
 | `frontend` | UI web de depuración en HTML/JS sin build | Implementado (se usa con `serve`) |
 
 ## 3. Flujo de Bandeja (idea 28)

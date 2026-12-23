@@ -50,13 +50,16 @@ Implementación en Rust (un solo crate; sin Python ni Node):
   de la operación.
 - Watcher con heartbeat y pausa/reanudación compartida.
 - Ventana nativa Rust (`eframe`/`egui`) con barra lateral y vistas separadas
-  (Resumen, Aplicaciones, Duplicados, Archivos, Docker y Escaneo). Muestra
-  espacio por aplicación, categorías, duplicados, archivos grandes y Docker sin
-  usar navegador.
+  (Resumen, Aplicaciones, Instaladas, Duplicados, Archivos, Docker y Escaneo).
+  Muestra espacio por aplicación, categorías, duplicados, archivos grandes y
+  Docker sin usar navegador.
+- **Aplicaciones instaladas:** lista programas de escritorio del registro de
+  Windows con búsqueda, tamaño estimado, ubicación y envío de la carpeta a la
+  Papelera con confirmación.
 - Bandeja del sistema con autoarranque opcional, datos en `%LOCALAPPDATA%` e
   instalador Inno Setup.
 
-201 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
+205 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
 claro y nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI
 de GitHub Actions limpios.
 

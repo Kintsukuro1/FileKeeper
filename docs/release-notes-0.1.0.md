@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-22
-- **Commit:** `e4ad5fe2bcda00bc6b8bf4d552cf0aae9df5abf3`
+- **Commit:** `776a98d514293e3aab9ba792e5265adb6ad0bef3`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 7.265.552 bytes
-- **SHA-256:** `0A50D5A41F663610D82624A2EF18D5DAD77F23215B9B0B5208267523618703A1`
+- **Tamaño:** 7.305.408 bytes
+- **SHA-256:** `A1B4112A98F110419C9CD74961AD5933800D13F8B52113EA00A34E0970F2B760`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -42,8 +42,9 @@ los datos y las operaciones reversibles antes de una publicación.
 ### Dashboard nativo
 
 - Ventana de escritorio Rust con `eframe`/`egui` (OpenGL local), sin navegador.
-- Barra lateral con vistas separadas (Resumen, Aplicaciones, Duplicados,
-  Archivos, Docker y Escaneo), tema oscuro, tarjetas y barras de consumo.
+- Barra lateral con vistas separadas (Resumen, Aplicaciones, Instaladas,
+  Duplicados, Archivos, Docker y Escaneo), tema oscuro, tarjetas y barras de
+  consumo.
 - Espacio por aplicación (Chrome, Edge, Firefox, Node.js/npm, Rust/Cargo, Python,
   Gradle, Next.js/Nuxt, Temporales, Otros), por categoría, duplicados, top de
   archivos grandes y Docker.
@@ -52,6 +53,10 @@ los datos y las operaciones reversibles antes de una publicación.
 - En carpetas enormes la búsqueda de duplicados filtra por muestra, tiene un
   plazo de 15 s y avisa si quedó parcial; el avance se muestra en la ventana y
   se puede cancelar en cualquier momento.
+- Vista **Instaladas**: lista apps de escritorio del registro de Windows con
+  búsqueda, tamaño estimado y ubicación; al seleccionar una muestra su detalle
+  y permite enviar la carpeta a la Papelera con confirmación y validaciones de
+  rutas protegidas.
 - Las acciones de organizar/cuarentena siguen disponibles por CLI y por la UI
   web de depuración (`filekeeper serve`) mientras se portan a la ventana nativa.
 
@@ -76,11 +81,12 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 201 tests: 127 lib + 50 API + 24 CLI |
+| `cargo test` | 205 tests: 131 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
-| Ventana nativa | capturas reales de las 6 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
+| Ventana nativa | capturas reales de las 7 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
+| Aplicaciones instaladas | listado real de apps de escritorio, detalle y envío de carpeta de prueba a la Papelera |
 | Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
 | CI GitHub Actions | workflow CI en `main` (Rust tests, UI E2E, instalador y smoke test) |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |
@@ -103,6 +109,10 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
   básicos de Windows 10/11.
 - El Dashboard nativo es de solo lectura más acciones de escaneo y apertura de
   carpetas; organizar, revisar y poner en cuarentena siguen por CLI o `serve`.
+- La vista Instaladas mueve la carpeta de instalación a la Papelera de Windows;
+  no ejecuta el desinstalador oficial ni borra entradas del registro. No lista
+  apps de Microsoft Store/MSIX y no mueve ubicaciones protegidas, carpetas
+  compartidas ni carpetas en uso o sin permisos suficientes.
 - La extracción 7z cubre LZMA, LZMA2 y COPY. Códecs no soportados, cifrado y
   RAR multi-volumen se rechazan; el archivo va a revisión.
 - El contenido extraído se clasifica y registra, pero no se mueve otra vez: queda
