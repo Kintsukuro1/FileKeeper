@@ -50,23 +50,27 @@ Implementación en Rust (un solo crate; sin Python ni Node):
   de la operación.
 - Watcher con heartbeat y pausa/reanudación compartida.
 - Ventana nativa Rust (`eframe`/`egui`) con barra lateral y vistas separadas
-  (Resumen, Aplicaciones, Duplicados, Archivos, Docker y Escaneo). Muestra
-  espacio por aplicación, categorías, duplicados, archivos grandes y Docker sin
-  usar navegador.
+  (Resumen, Aplicaciones, Temporales, Duplicados, Archivos, Docker y Escaneo).
+  Muestra espacio por aplicación, categorías, duplicados, archivos grandes y
+  Docker sin usar navegador.
 - **Aplicaciones detectadas:** consumo por app/caché del escaneo; al hacer clic
   muestra las carpetas encontradas y permite enviarlas a la Papelera con
   confirmación.
+- **Temporales:** analiza `%TEMP%`, `%TMP%` y `%SystemRoot%\Temp` en segundo
+  plano y permite borrar definitivamente su contenido con confirmación, sin
+  tocar las carpetas raíz y omitiendo archivos en uso, enlaces o sin permisos.
 - **Duplicados:** botón para enviar todas las copias a la Papelera con
   confirmación, conservando siempre un original por grupo.
 - Bandeja del sistema con autoarranque opcional, datos en `%LOCALAPPDATA%` e
   instalador Inno Setup.
 
-205 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
+210 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
 claro y nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI
 de GitHub Actions limpios.
 
-La Limpieza tiene dry-run, cuarentena reversible y purga explícita por
-retención. No hay borrado directo: lo que no se clasifica va a `Revisar/`.
+La Limpieza (CLI/UI web) tiene dry-run, cuarentena reversible y purga explícita
+por retención. No hay borrado directo fuera de la vista nativa **Temporales**,
+que borra `%TEMP%` con confirmación; lo que no se clasifica va a `Revisar/`.
 
 ## Requisitos
 

@@ -117,6 +117,8 @@ La ventana tiene una barra lateral con vistas separadas:
   escaneado; al hacer clic muestra las carpetas encontradas (por ejemplo cachés
   de Chrome/Edge, `node_modules`, `target`) y permite abrirlas o enviarlas a la
   papelera.
+- **Temporales:** analiza `%TEMP%`, `%TMP%` y `Temp` de Windows en segundo plano
+  y permite borrar definitivamente su contenido con confirmación.
 - **Duplicados:** espacio recuperable, grupos con original y copias, tamaño y
   botón **Abrir carpeta**. Incluye **Enviar todas las copias a la papelera**
   con confirmación, conservando un original por grupo.
@@ -174,12 +176,33 @@ Windows:
   regenerarlas; conviene cerrarlas antes de mover sus cachés.
 - **Otros archivos** y **Temporales** agrupan archivos sueltos del escaneo, no
   una caché de aplicación; no se envían como app. Para archivos individuales
-  usá las vistas **Archivos** o **Duplicados**.
+  usá las vistas **Archivos** o **Duplicados**; para limpiar `%TEMP%` usá la
+  vista **Temporales**.
 - Por seguridad se bloquean raíces de unidad, la carpeta de Windows, las
   raíces de `Program Files`, `ProgramData`, `AppData` y del perfil, y
   subcarpetas sensibles como `Common Files`, `WindowsApps`, `Package Cache` o
   la Papelera. Si una carpeta está en uso o requiere permisos de administrador,
   Windows devuelve el error, no se mueve y se muestra el motivo en pantalla.
+
+### Temporales: limpiar %TEMP%
+
+La vista **Temporales** analiza las carpetas temporales del usuario (`%TEMP%`,
+`%TMP%`) y `%SystemRoot%\Temp`. El análisis corre en segundo plano y muestra el
+total, la cantidad de archivos y el detalle de cada carpeta encontrada.
+
+- **Actualizar** vuelve a analizar. La carpeta escaneada del informe (Descargas,
+  Perfil, etc.) no interviene: los temporales del sistema se revisan siempre.
+- **Borrar archivos temporales** pide confirmación con la cantidad y el espacio
+  a liberar. El borrado es definitivo: no se envía a la Papelera y no se puede
+  restaurar desde allí. Las aplicaciones pueden regenerar esos archivos.
+- Se conservan las carpetas raíz (`%TEMP%` y `Temp` de Windows); solo se borra
+  su contenido. No se siguen enlaces, junctions ni reparse points.
+- Los archivos en uso o sin permisos se omiten y se cuentan al terminar. Si se
+  borró el resto, se muestra **Limpieza parcial** con lo omitido; si no se pudo
+  borrar nada, se informa el error. Al terminar se vuelve a analizar.
+- Cerrá las aplicaciones abiertas antes de continuar para reducir archivos en
+  uso. La vista no requiere permisos de administrador; lo que Windows no
+  permita borrar queda omitido.
 
 ### Duplicados: enviar todas las copias a la papelera
 

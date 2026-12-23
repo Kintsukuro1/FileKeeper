@@ -4,15 +4,17 @@ Estas comprobaciones requieren un entorno que no está disponible en la sesión 
 desarrollo: remoto/CI, una VM limpia y un lector de pantalla humano. Docker real
 ya se verificó localmente; los comandos de abajo permiten repetirlo.
 
-Estado local ya verificado: 205 tests Rust, 68 checks de UI web headless,
+Estado local ya verificado: 210 tests Rust, 68 checks de UI web headless,
 clippy/fmt, instalador local, CI de GitHub Actions, extracción real ZIP/7z/RAR,
 headers de API, rutas largas, solo lectura, archivos bloqueados, placeholders de
 OneDrive, zoom 200%, Docker Desktop 4.94.0 / engine 29.8.2 y ventana nativa con
 vistas separadas (capturas visuales revisadas, incluso a tamaño mínimo),
 detalle de aplicaciones detectadas y envío de carpeta de prueba a la Papelera,
-y botón de envío masivo de copias duplicadas con confirmación, aviso visible de
-búsqueda parcial en Duplicados, envío por lotes en segundo plano y envío de
-archivo de prueba a la Papelera.
+vista Temporales con análisis de `%TEMP%` en segundo plano, borrado definitivo
+con confirmación, conservación de raíz y re-análisis verificados, y botón de
+envío masivo de copias duplicadas con confirmación, aviso visible de búsqueda
+parcial en Duplicados, envío por lotes en segundo plano y envío de archivo de
+prueba a la Papelera.
 
 ## 1. CI en GitHub Actions
 
@@ -79,7 +81,8 @@ Comprobar:
 - [ ] Responde `filekeeper 0.1.0`.
 - [ ] Abrir el acceso directo abre la ventana nativa Rust sin consola ni navegador.
 - [ ] `start --tray` muestra el icono de bandeja y abre la ventana nativa.
-- [ ] La ventana nativa muestra la barra lateral con Resumen, Aplicaciones, Duplicados, Archivos, Docker y Escaneo; el Resumen muestra apps, categorías, duplicados y el botón Abrir carpeta.
+- [ ] La ventana nativa muestra la barra lateral con Resumen, Aplicaciones, Temporales, Duplicados, Archivos, Docker y Escaneo; el Resumen muestra apps, categorías, duplicados y el botón Abrir carpeta.
+- [ ] La vista Temporales analiza `%TEMP%`, borra el contenido de una carpeta de prueba con confirmación, conserva la raíz y vuelve a mostrar 0 B.
 - [ ] El icono de bandeja abre/enfoca la ventana y pausa/reanuda el watcher.
 - [ ] La raíz por defecto es `%USERPROFILE%\Downloads`.
 - [ ] Un archivo de prueba se clasifica y se puede deshacer.

@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
-- **Fecha:** 2026-12-22
-- **Commit:** `31a274f3684e1776e789c065a85ec5755ad51a`
+- **Fecha:** 2026-12-23
+- **Commit:** `f28c97c4086f0a85bd95dfd7448f226bf9ca4126`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 7.305.842 bytes
-- **SHA-256:** `09F10B716A4E552876125220A708BD28F61B204E15B24B5E2E86A9B06C8DF10C`
+- **Tamaño:** 7.326.164 bytes
+- **SHA-256:** `7F10DAE83E0E6B6D76A614F4C66275EAA4C497409A24B415B8301B17763B568D`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -42,8 +42,9 @@ los datos y las operaciones reversibles antes de una publicación.
 ### Dashboard nativo
 
 - Ventana de escritorio Rust con `eframe`/`egui` (OpenGL local), sin navegador.
-- Barra lateral con vistas separadas (Resumen, Aplicaciones, Duplicados,
-  Archivos, Docker y Escaneo), tema oscuro, tarjetas y barras de consumo.
+- Barra lateral con vistas separadas (Resumen, Aplicaciones, Temporales,
+  Duplicados, Archivos, Docker y Escaneo), tema oscuro, tarjetas y barras de
+  consumo.
 - Espacio por aplicación (Chrome, Edge, Firefox, Node.js/npm, Rust/Cargo, Python,
   Gradle, Next.js/Nuxt, Temporales, Otros), por categoría, duplicados, top de
   archivos grandes y Docker.
@@ -57,6 +58,10 @@ los datos y las operaciones reversibles antes de una publicación.
   app/caché se muestran sus carpetas encontradas y se pueden abrir o enviar a
   la Papelera de Windows con confirmación y validaciones de rutas protegidas;
   luego se re-escanea para actualizar el informe.
+- Vista **Temporales** para analizar en segundo plano `%TEMP%`, `%TMP%` y
+  `%SystemRoot%\Temp` y borrar definitivamente su contenido con confirmación:
+  conserva las carpetas raíz y omite archivos en uso, enlaces y sin permisos;
+  al terminar vuelve a analizar.
 - Vista **Duplicados** con **Enviar todas las copias a la papelera**: pide
   confirmación, conserva un original por grupo, valida cada copia y re-escanea
   al terminar. La validación y el envío se hacen en segundo plano por lotes,
@@ -85,12 +90,13 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 205 tests: 131 lib + 50 API + 24 CLI |
+| `cargo test` | 210 tests: 136 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
-| Ventana nativa | capturas reales de las 6 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
+| Ventana nativa | capturas reales de las 7 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
 | Aplicaciones detectadas | detalle de app/caché del escaneo, modal de confirmación y envío de carpeta de prueba a la Papelera |
+| Temporales | análisis real de `%TEMP%` (19.259 archivos, 1,9 GB en release); confirmación, borrado, conservación de raíz, omisión de archivos en uso/junctions y re-análisis verificados en carpeta de prueba |
 | Duplicados | modal de confirmación, exclusión de originales y envío de copia de prueba a la Papelera |
 | Duplicados en Downloads | 792 grupos / 3.380 copias abren sin bloquear la ventana; envío por lotes de 25 copias y re-escaneo verificados |
 | Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
@@ -119,6 +125,9 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
   detectadas en el escaneo, no desinstala el programa ni borra entradas del
   registro. **Otros archivos** y **Temporales** no se envían como app. Las
   ubicaciones protegidas o en uso se rechazan con un mensaje.
+- La vista **Temporales** borra definitivamente el contenido de `%TEMP%`, `%TMP%`
+  y `%SystemRoot%\Temp` (no va a la Papelera); no eleva permisos, conserva las
+  raíces y omite lo que esté en uso, sea enlace o no tenga permisos.
 - El borrado masivo de **Duplicados** actúa sobre las copias de los grupos del
   informe actual y nunca mueve el original; si una copia está en uso se informa
   el error y el resto continúa.
