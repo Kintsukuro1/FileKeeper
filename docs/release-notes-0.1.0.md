@@ -1,10 +1,10 @@
 # FileKeeper 0.1.0 — Release Candidate
 
 - **Fecha:** 2026-12-22
-- **Commit:** `6efd759e971460b88cbc60129372ed5fe4c34ed6`
+- **Commit:** `6dcf43841d8a71a420f032d95d2aa5c0f791ead3`
 - **Artefacto:** `dist/FileKeeper-0.1.0-setup.exe`
-- **Tamaño:** 7.291.393 bytes
-- **SHA-256:** `68FBDDF7A9487E8EB4741BA9728A31745430BD7DF8748C3ADEAC5572D8C3E4A0`
+- **Tamaño:** 7.303.752 bytes
+- **SHA-256:** `9498B6D1AD69E9812A02869A255D23297BF7A484629950C8F05974C59C3AA4E0`
 - **Firma de código:** no firmado
 - **Estado:** release candidate local; no publicado en GitHub ni en una tienda.
 
@@ -56,6 +56,9 @@ los datos y las operaciones reversibles antes de una publicación.
   app/caché se muestran sus carpetas encontradas y se pueden abrir o enviar a
   la Papelera de Windows con confirmación y validaciones de rutas protegidas;
   luego se re-escanea para actualizar el informe.
+- Vista **Duplicados** con **Enviar todas las copias a la papelera**: pide
+  confirmación, conserva un original por grupo, valida cada copia y re-escanea
+  al terminar.
 - Las acciones de organizar/cuarentena siguen disponibles por CLI y por la UI
   web de depuración (`filekeeper serve`) mientras se portan a la ventana nativa.
 
@@ -80,12 +83,13 @@ los datos y las operaciones reversibles antes de una publicación.
 
 | Comprobación | Resultado |
 |--------------|-----------|
-| `cargo test` | 202 tests: 128 lib + 50 API + 24 CLI |
+| `cargo test` | 204 tests: 130 lib + 50 API + 24 CLI |
 | `cargo clippy --all-targets -- -D warnings` | limpio |
 | `cargo fmt --check` | limpio |
 | UI E2E headless | 68 checks, 0 fallos (390px, zoom 200%, modo claro) |
 | Ventana nativa | capturas reales de las 6 vistas, estados de escaneo/Docker y tamaño mínimo 980x600 |
 | Aplicaciones detectadas | detalle de app/caché del escaneo, modal de confirmación y envío de carpeta de prueba a la Papelera |
+| Duplicados | modal de confirmación, exclusión de originales y envío de copia de prueba a la Papelera |
 | Docker real | OK con Docker Desktop 4.94.0 / engine 29.8.2; aviso de volúmenes |
 | CI GitHub Actions | workflow CI en `main` (Rust tests, UI E2E, instalador y smoke test) |
 | Instalador local | compila, instala, responde `--version`, desinstala limpio |
@@ -112,6 +116,9 @@ Los comandos exactos están en [verificacion-manual.md](verificacion-manual.md).
   detectadas en el escaneo, no desinstala el programa ni borra entradas del
   registro. **Otros archivos** y **Temporales** no se envían como app. Las
   ubicaciones protegidas o en uso se rechazan con un mensaje.
+- El borrado masivo de **Duplicados** actúa sobre las copias de los grupos del
+  informe actual y nunca mueve el original; si una copia está en uso se informa
+  el error y el resto continúa.
 - La extracción 7z cubre LZMA, LZMA2 y COPY. Códecs no soportados, cifrado y
   RAR multi-volumen se rechazan; el archivo va a revisión.
 - El contenido extraído se clasifica y registra, pero no se mueve otra vez: queda

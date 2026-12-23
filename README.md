@@ -56,10 +56,12 @@ Implementación en Rust (un solo crate; sin Python ni Node):
 - **Aplicaciones detectadas:** consumo por app/caché del escaneo; al hacer clic
   muestra las carpetas encontradas y permite enviarlas a la Papelera con
   confirmación.
+- **Duplicados:** botón para enviar todas las copias a la Papelera con
+  confirmación, conservando siempre un original por grupo.
 - Bandeja del sistema con autoarranque opcional, datos en `%LOCALAPPDATA%` e
   instalador Inno Setup.
 
-202 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
+204 tests Rust, 68 checks de UI web headless (incluye 390px, zoom 200%, modo
 claro y nombres accesibles), `cargo clippy -D warnings`, `cargo fmt --check` y CI
 de GitHub Actions limpios.
 

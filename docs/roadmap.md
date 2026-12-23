@@ -77,6 +77,7 @@ Verificado localmente:
   resumen, aplicaciones detectadas, duplicados, archivos, Docker y escaneo;
   accesos directos sin consola.
 - [x] Aplicaciones detectadas: detalle de carpetas y envío a la Papelera con confirmación.
+- [x] Duplicados: envío masivo de copias a la Papelera conservando el original.
 - [ ] Portar acciones de Bandeja y cuarentena a la ventana nativa.
 - [x] Instalador compila, instala, responde `--version` y desinstala limpio.
 - [x] Extracción real ZIP/7z/RAR y clasificación del contenido.

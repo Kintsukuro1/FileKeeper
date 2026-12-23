@@ -118,7 +118,8 @@ La ventana tiene una barra lateral con vistas separadas:
   de Chrome/Edge, `node_modules`, `target`) y permite abrirlas o enviarlas a la
   papelera.
 - **Duplicados:** espacio recuperable, grupos con original y copias, tamaño y
-  botón **Abrir carpeta**.
+  botón **Abrir carpeta**. Incluye **Enviar todas las copias a la papelera**
+  con confirmación, conservando un original por grupo.
 - **Archivos:** archivos más grandes con ruta, tamaño, marca `dup` y botón
   **Abrir carpeta**.
 - **Docker:** imágenes, contenedores, volúmenes locales y build cache; los
@@ -175,6 +176,23 @@ Windows:
   subcarpetas sensibles como `Common Files`, `WindowsApps`, `Package Cache` o
   la Papelera. Si una carpeta está en uso o requiere permisos de administrador,
   Windows devuelve el error, no se mueve y se muestra el motivo en pantalla.
+
+### Duplicados: enviar todas las copias a la papelera
+
+En la vista **Duplicados**, la tarjeta **Copias duplicadas** permite enviar de
+una sola vez todas las copias de los grupos del informe actual:
+
+- El botón **Enviar todas las copias a la papelera** pide confirmación con la
+  cantidad de copias y el espacio recuperable.
+- Se conserva siempre el **Original** (keeper) de cada grupo; solo se mueven
+  las copias. Si una ruta figura como keeper, queda excluida aunque aparezca
+  repetida.
+- Las copias se envían a la Papelera de Windows y al terminar se re-escanea
+  automáticamente para actualizar el informe.
+- Si una copia ya no existe o no se puede resolver, el botón queda bloqueado
+  con el motivo; si una copia está en uso al moverla, se informa el error y el
+  resto continúa. El botón actúa sobre los grupos encontrados en este informe
+  (ver también la advertencia de búsqueda parcial en carpetas enormes).
 
 ## 4. Bandeja: ordenar Descargas (CLI/UI web)
 
