@@ -23,6 +23,8 @@ use crate::jobs::JobContext;
 const TOP_FILES: usize = 50;
 const DEFAULT_MAX_FILES: u64 = 200_000;
 const DUPLICATE_TIME_BUDGET: Duration = Duration::from_secs(15);
+/// El plazo de duplicados solo se aplica a búsquedas con muchísimos candidatos.
+const DUPLICATE_TIME_BUDGET_MIN_CANDIDATES: usize = 25_000;
 const DEV_CACHE_NAMES: &[&str] = &[
     "node_modules",
     ".venv",
@@ -57,6 +59,8 @@ pub struct CleanupReport {
     pub warnings: Vec<String>,
     pub started_at: String,
     pub finished_at: String,
+    #[serde(default)]
+    pub duplicates_incomplete: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -216,12 +220,14 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
 
     let mut duplicates = Vec::new();
     let mut duplicate_bytes = 0_u64;
+    let mut duplicates_incomplete = false;
     if options.include_duplicates && !accumulator.entries.is_empty() {
         context.set_phase("buscando duplicados");
         context.set_progress(0, None);
         let cancel = context.cancel_flag();
         let limits = DuplicateLimits {
             deadline: Some(Instant::now() + DUPLICATE_TIME_BUDGET),
+            min_candidates_for_deadline: DUPLICATE_TIME_BUDGET_MIN_CANDIDATES,
         };
         let mut last_progress = Instant::now();
         let mut last_total: Option<usize> = None;
@@ -244,8 +250,9 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
         );
         context.check_cancelled()?;
         if scan.incomplete {
+            duplicates_incomplete = true;
             accumulator.warnings.push(format!(
-                "Búsqueda de duplicados incompleta por límite de tiempo ({} s); el resto del informe está completo",
+                "Búsqueda de duplicados incompleta: había muchísimos candidatos y se alcanzó el límite de {} s; el resto del informe está completo",
                 DUPLICATE_TIME_BUDGET.as_secs()
             ));
         }
@@ -314,6 +321,7 @@ pub fn scan(context: &JobContext, options: &CleanupOptions) -> Result<CleanupRep
         warnings,
         started_at,
         finished_at: Utc::now().to_rfc3339(),
+        duplicates_incomplete,
     })
 }
 

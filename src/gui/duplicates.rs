@@ -171,6 +171,27 @@ impl DuplicatesState {
             );
         });
 
+        if report.duplicates_incomplete {
+            ui.add_space(16.0);
+            callout(theme::WARN_BG, theme::WARN_BORDER).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new("La búsqueda de duplicados quedó parcial")
+                        .size(13.0)
+                        .strong()
+                        .color(theme::AMBER),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(
+                        "Se alcanzó el límite de tiempo porque había muchísimos candidatos. Solo se listan los grupos encontrados; puede haber más copias sin analizar. Escaneá una carpeta más específica para un resultado completo.",
+                    )
+                    .size(12.5)
+                    .color(theme::TEXT),
+                );
+            });
+        }
+
         let targets_result = collect_targets(report);
         let (target_count, target_bytes, target_error) = match &targets_result {
             Ok((targets, bytes)) => (targets.len(), *bytes, None),
@@ -430,6 +451,7 @@ mod tests {
             warnings: Vec::new(),
             started_at: String::new(),
             finished_at: String::new(),
+            duplicates_incomplete: false,
         }
     }
 

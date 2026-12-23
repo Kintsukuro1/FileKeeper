@@ -44,6 +44,8 @@ impl DuplicateScan {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DuplicateLimits {
     pub deadline: Option<Instant>,
+    /// El plazo solo aplica si hay al menos esta cantidad de candidatos.
+    pub min_candidates_for_deadline: usize,
 }
 
 pub fn find_duplicates(candidates: &[FileEntry], archive: &[FileEntry]) -> DuplicateScan {
@@ -135,6 +137,9 @@ where
         .collect();
     groups.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
     let total_candidates: usize = groups.iter().map(|(_, entries)| entries.len()).sum();
+    let deadline = limits
+        .deadline
+        .filter(|_| total_candidates >= limits.min_candidates_for_deadline);
 
     let mut scan = DuplicateScan::default();
     on_progress(0, total_candidates);
@@ -151,7 +156,7 @@ where
     // Fase 1: cache, archivos chicos completos y muestra de los grandes.
     'phase1: for (index, (_, entries)) in groups.iter().enumerate() {
         for &entry in entries {
-            if stopped(cancel, limits.deadline) {
+            if stopped(cancel, deadline) {
                 scan.incomplete = true;
                 break 'phase1;
             }
@@ -163,7 +168,7 @@ where
                 scan.hashes.insert(entry.path.clone(), digest.clone());
                 full_groups[index].entry(digest).or_default().push(entry);
             } else if entry.size <= SMALL_FILE_BYTES {
-                match sha256_file_controlled(&entry.path, cancel, limits.deadline) {
+                match sha256_file_controlled(&entry.path, cancel, deadline) {
                     Ok(Some(result)) if result.stable => {
                         scan.hashed += 1;
                         cache.insert(
@@ -221,11 +226,11 @@ where
                     continue;
                 }
                 for &entry in bucket {
-                    if stopped(cancel, limits.deadline) {
+                    if stopped(cancel, deadline) {
                         scan.incomplete = true;
                         break 'phase2;
                     }
-                    match sha256_file_controlled(&entry.path, cancel, limits.deadline) {
+                    match sha256_file_controlled(&entry.path, cancel, deadline) {
                         Ok(Some(result)) if result.stable => {
                             scan.hashed += 1;
                             cache.insert(
@@ -610,6 +615,7 @@ mod tests {
             &[],
             DuplicateLimits {
                 deadline: Some(expired),
+                ..DuplicateLimits::default()
             },
             None,
             |_, _| {},
@@ -617,6 +623,30 @@ mod tests {
 
         assert!(scan.incomplete);
         assert!(scan.groups.is_empty());
+    }
+
+    #[test]
+    fn plazo_no_aplica_si_hay_pocos_candidatos() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("a.txt");
+        let second = root.path().join("b.txt");
+        fs::write(&first, "mismo").unwrap();
+        fs::write(&second, "mismo").unwrap();
+        let expired = Instant::now() - Duration::from_secs(1);
+
+        let scan = find_duplicates_controlled(
+            &[entry(&first), entry(&second)],
+            &[],
+            DuplicateLimits {
+                deadline: Some(expired),
+                min_candidates_for_deadline: 100,
+            },
+            None,
+            |_, _| {},
+        );
+
+        assert!(!scan.incomplete);
+        assert_eq!(scan.groups.len(), 1);
     }
 
     #[test]

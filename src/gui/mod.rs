@@ -428,7 +428,10 @@ impl FileKeeperApp {
             View::Apps => {
                 if let Some(report) = self.report.as_ref() {
                     let rescan = self.apps_state.view(ui, report, &mut self.view);
-                    if rescan && !self.scanning() {
+                    if rescan {
+                        if self.scanning() {
+                            self.cancel_scan();
+                        }
                         views::Action::StartScan
                     } else {
                         views::Action::None
@@ -459,7 +462,10 @@ impl FileKeeperApp {
             View::Duplicates => {
                 if let Some(report) = self.report.as_ref() {
                     let rescan = self.duplicates_state.view(ui, report, &mut self.view);
-                    if rescan && !self.scanning() {
+                    if rescan {
+                        if self.scanning() {
+                            self.cancel_scan();
+                        }
                         views::Action::StartScan
                     } else {
                         views::Action::None
