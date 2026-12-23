@@ -4,6 +4,7 @@
 //! críticas de Windows. Mueve la carpeta completa con la API del shell.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Comprueba que una carpeta se pueda mover a la papelera sin tocar rutas
 /// críticas de Windows ni la raíz de una unidad.
@@ -61,6 +62,19 @@ pub fn move_file_to_recycle_bin(source: &Path) -> Result<(), String> {
     imp::recycle(&target)
 }
 
+/// Variante para archivos ya validados con `validate_removable_file`.
+pub(crate) fn move_validated_file_to_recycle_bin(target: &Path) -> Result<(), String> {
+    imp::recycle(target)
+}
+
+/// Envía varios archivos ya validados en una sola operación del shell.
+pub(crate) fn move_validated_files_to_recycle_bin(targets: &[PathBuf]) -> Result<(), String> {
+    if targets.is_empty() {
+        return Ok(());
+    }
+    imp::recycle_batch(targets)
+}
+
 fn validate_protected(target: &Path) -> Result<(), String> {
     let normal_components = target
         .components()
@@ -75,7 +89,7 @@ fn validate_protected(target: &Path) -> Result<(), String> {
     let target_norm = normalize_for_compare(target);
     let (exact_or_ancestors, blocked_descendants) = protected_paths();
     for protected in exact_or_ancestors {
-        let protected_norm = normalize_for_compare(&protected);
+        let protected_norm = normalize_for_compare(protected);
         if target_norm == protected_norm
             || format!("{protected_norm}\\").starts_with(&format!("{target_norm}\\"))
         {
@@ -86,7 +100,7 @@ fn validate_protected(target: &Path) -> Result<(), String> {
         }
     }
     for protected in blocked_descendants {
-        let protected_norm = normalize_for_compare(&protected);
+        let protected_norm = normalize_for_compare(protected);
         if target_norm == protected_norm || target_norm.starts_with(&format!("{protected_norm}\\"))
         {
             return Err(format!(
@@ -98,7 +112,12 @@ fn validate_protected(target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn protected_paths() -> (Vec<PathBuf>, Vec<PathBuf>) {
+fn protected_paths() -> &'static (Vec<PathBuf>, Vec<PathBuf>) {
+    static CACHE: OnceLock<(Vec<PathBuf>, Vec<PathBuf>)> = OnceLock::new();
+    CACHE.get_or_init(build_protected_paths)
+}
+
+fn build_protected_paths() -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut exact = Vec::new();
     for var in [
         "WINDIR",
@@ -184,7 +203,7 @@ fn normalize_for_compare(path: &Path) -> String {
 
 #[cfg(windows)]
 mod imp {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::ptr;
 
     use windows_sys::Win32::System::Com::{
@@ -204,7 +223,40 @@ mod imp {
         }
         source.push(0);
         source.push(0);
+        run_operation(&source)?;
+        if target.exists() {
+            return Err(
+                "Windows no movió el elemento; puede estar en uso o requerir permisos de administrador."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
 
+    pub fn recycle_batch(targets: &[PathBuf]) -> Result<(), String> {
+        use std::os::windows::ffi::OsStrExt;
+
+        if targets.len() == 1 {
+            return recycle(&targets[0]);
+        }
+        let mut source = Vec::new();
+        for target in targets {
+            let units: Vec<u16> = target.as_os_str().encode_wide().collect();
+            if units.contains(&0) {
+                return Err("La ruta de un elemento no es válida.".into());
+            }
+            source.extend_from_slice(&units);
+            source.push(0);
+        }
+        source.push(0);
+        run_operation(&source)?;
+        if let Some(remaining) = targets.iter().find(|target| target.exists()) {
+            return Err(format!("Windows no movió {}", remaining.display()));
+        }
+        Ok(())
+    }
+
+    fn run_operation(source: &[u16]) -> Result<(), String> {
         let coinit = unsafe {
             CoInitializeEx(
                 ptr::null(),
@@ -234,12 +286,6 @@ mod imp {
         if code != 0 {
             return Err(recycle_error(code));
         }
-        if target.exists() {
-            return Err(
-                "Windows no movió el elemento; puede estar en uso o requerir permisos de administrador."
-                    .into(),
-            );
-        }
         Ok(())
     }
 
@@ -261,10 +307,14 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     pub fn recycle(_target: &Path) -> Result<(), String> {
         Err("Enviar carpetas a la papelera solo está disponible en Windows.".into())
+    }
+
+    pub fn recycle_batch(_targets: &[PathBuf]) -> Result<(), String> {
+        Err("Enviar archivos a la papelera solo está disponible en Windows.".into())
     }
 }
 

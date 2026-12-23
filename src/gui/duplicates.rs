@@ -16,7 +16,7 @@ use super::widgets::{
 use super::{View, fmt_bytes, fmt_count};
 use crate::core::recycle_bin;
 use crate::core::safe_ops::strip_verbatim;
-use crate::modules::cleanup::CleanupReport;
+use crate::modules::cleanup::{CleanupReport, DuplicateReport};
 
 struct DeleteOutcome {
     moved: usize,
@@ -69,9 +69,10 @@ impl DuplicatesState {
                     } else {
                         "No se movió ninguna copia. ".to_string()
                     };
+                    let detail = summarize_errors(&outcome.errors);
                     self.feedback = Some(Feedback {
                         ok: false,
-                        text: format!("{prefix}{}", outcome.errors.join(" ")),
+                        text: format!("{prefix}{detail}"),
                     });
                 }
             }
@@ -88,28 +89,23 @@ impl DuplicatesState {
         }
     }
 
-    fn start_delete(&mut self, ctx: &egui::Context, targets: Vec<PathBuf>) {
+    fn start_delete(&mut self, ctx: &egui::Context, groups: Vec<DuplicateReport>) {
         self.confirm_delete = false;
         self.feedback = None;
-        let total = targets.len();
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("filekeeper-recycle".into())
             .spawn(move || {
-                let mut moved = 0usize;
-                let mut errors = Vec::new();
-                for target in targets {
-                    match recycle_bin::move_file_to_recycle_bin(&target) {
-                        Ok(()) => moved += 1,
-                        Err(error) => errors.push(format!("{}: {error}", target.display())),
-                    }
-                }
-                let _ = tx.send(DeleteOutcome {
-                    moved,
-                    total,
-                    errors,
-                });
+                let outcome = match collect_targets(&groups) {
+                    Ok((targets, _bytes)) => move_all(targets),
+                    Err(error) => DeleteOutcome {
+                        moved: 0,
+                        total: 0,
+                        errors: vec![error],
+                    },
+                };
+                let _ = tx.send(outcome);
                 repaint.request_repaint();
             });
         match spawned {
@@ -192,11 +188,8 @@ impl DuplicatesState {
             });
         }
 
-        let targets_result = collect_targets(report);
-        let (target_count, target_bytes, target_error) = match &targets_result {
-            Ok((targets, bytes)) => (targets.len(), *bytes, None),
-            Err(error) => (0, 0, Some(error.clone())),
-        };
+        let target_count = copies;
+        let target_bytes = report.duplicate_bytes;
         let deleting = self.deleting;
 
         ui.add_space(16.0);
@@ -215,7 +208,7 @@ impl DuplicatesState {
                 "Envía todas las copias a la Papelera y conserva un original por grupo. Se identifican por contenido idéntico (SHA-256), no por nombre.",
             );
             ui.add_space(10.0);
-            let enabled = target_error.is_none() && target_count > 0 && !deleting;
+            let enabled = target_count > 0 && !deleting;
             if danger_button(ui, "Enviar todas las copias a la papelera", enabled).clicked() {
                 start_confirm = true;
             }
@@ -230,12 +223,6 @@ impl DuplicatesState {
                             .color(theme::TEXT),
                     );
                 });
-            } else if let Some(error) = &target_error {
-                ui.label(
-                    RichText::new(format!("No se pueden preparar todas las copias: {error}"))
-                        .size(12.0)
-                        .color(theme::AMBER),
-                );
             } else if target_count == 0 {
                 ui.label(
                     RichText::new("No hay copias para enviar en este informe.")
@@ -323,60 +310,54 @@ impl DuplicatesState {
         if start_confirm {
             self.confirm_delete = true;
         }
-        if self.confirm_delete && !deleting {
-            if let Ok((targets, bytes)) = &targets_result
-                && !targets.is_empty()
-            {
-                let modal = egui::Modal::new(egui::Id::unique("duplicate_copies_delete_modal"))
-                    .backdrop_color(Color32::from_black_alpha(170))
-                    .frame(
-                        egui::Frame::new()
-                            .fill(theme::CARD)
-                            .stroke(Stroke::new(1.0, theme::ERROR_BORDER))
-                            .corner_radius(CornerRadius::same(14))
-                            .inner_margin(Margin::same(20)),
-                    )
-                    .show(&ctx, |ui| {
-                        ui.set_width(440.0);
-                        ui.label(
-                            RichText::new("¿Enviar todas las copias duplicadas a la papelera?")
-                                .size(15.0)
-                                .strong()
-                                .color(theme::RED),
-                        );
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new(format!(
-                                "Se moverán {} copias ({} recuperables) a la Papelera de Windows. Se conserva un original de cada grupo; podés restaurar las copias desde la Papelera si las necesitás.",
-                                fmt_count(targets.len() as u64),
-                                fmt_bytes(*bytes)
-                            ))
-                            .size(12.5)
-                            .color(theme::TEXT),
-                        );
-                        ui.add_space(14.0);
-                        let mut confirm = false;
-                        let mut cancel = false;
-                        ui.horizontal(|ui| {
-                            if danger_button(ui, "Enviar todas a la papelera", true).clicked() {
-                                confirm = true;
-                            }
-                            if secondary_button(ui, "Cancelar").clicked() {
-                                cancel = true;
-                            }
-                        });
-                        (confirm, cancel)
+        if self.confirm_delete && !deleting && target_count > 0 {
+            let modal = egui::Modal::new(egui::Id::unique("duplicate_copies_delete_modal"))
+                .backdrop_color(Color32::from_black_alpha(170))
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::CARD)
+                        .stroke(Stroke::new(1.0, theme::ERROR_BORDER))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::same(20)),
+                )
+                .show(&ctx, |ui| {
+                    ui.set_width(440.0);
+                    ui.label(
+                        RichText::new("¿Enviar todas las copias duplicadas a la papelera?")
+                            .size(15.0)
+                            .strong()
+                            .color(theme::RED),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Se moverán {} copias ({} recuperables) a la Papelera de Windows. Se conserva un original de cada grupo; podés restaurar las copias desde la Papelera si las necesitás.",
+                            fmt_count(target_count as u64),
+                            fmt_bytes(target_bytes)
+                        ))
+                        .size(12.5)
+                        .color(theme::TEXT),
+                    );
+                    ui.add_space(14.0);
+                    let mut confirm = false;
+                    let mut cancel = false;
+                    ui.horizontal(|ui| {
+                        if danger_button(ui, "Enviar todas a la papelera", true).clicked() {
+                            confirm = true;
+                        }
+                        if secondary_button(ui, "Cancelar").clicked() {
+                            cancel = true;
+                        }
                     });
-                let (confirm, cancel) = modal.inner;
-                if modal.should_close() || cancel {
-                    self.confirm_delete = false;
-                }
-                if confirm {
-                    self.confirm_delete = false;
-                    self.start_delete(&ctx, targets.clone());
-                }
-            } else {
+                    (confirm, cancel)
+                });
+            let (confirm, cancel) = modal.inner;
+            if modal.should_close() || cancel {
                 self.confirm_delete = false;
+            }
+            if confirm {
+                self.confirm_delete = false;
+                self.start_delete(&ctx, report.duplicates.clone());
             }
         }
 
@@ -384,9 +365,55 @@ impl DuplicatesState {
     }
 }
 
-fn collect_targets(report: &CleanupReport) -> Result<(Vec<PathBuf>, u64), String> {
+fn summarize_errors(errors: &[String]) -> String {
+    const LIMIT: usize = 4;
+    if errors.len() <= LIMIT {
+        return errors.join(" ");
+    }
+    format!(
+        "{} … y {} errores más.",
+        errors[..LIMIT].join(" "),
+        errors.len() - LIMIT
+    )
+}
+
+fn move_all(targets: Vec<PathBuf>) -> DeleteOutcome {
+    const BATCH_SIZE: usize = 200;
+    let total = targets.len();
+    let mut moved = 0usize;
+    let mut errors = Vec::new();
+    let mut pending = targets.into_iter();
+    loop {
+        let chunk: Vec<PathBuf> = pending.by_ref().take(BATCH_SIZE).collect();
+        if chunk.is_empty() {
+            break;
+        }
+        match recycle_bin::move_validated_files_to_recycle_bin(&chunk) {
+            Ok(()) => moved += chunk.len(),
+            Err(_) => {
+                for target in chunk {
+                    if !target.exists() {
+                        moved += 1;
+                        continue;
+                    }
+                    match recycle_bin::move_validated_file_to_recycle_bin(&target) {
+                        Ok(()) => moved += 1,
+                        Err(error) => errors.push(format!("{}: {error}", target.display())),
+                    }
+                }
+            }
+        }
+    }
+    DeleteOutcome {
+        moved,
+        total,
+        errors,
+    }
+}
+
+fn collect_targets(groups: &[DuplicateReport]) -> Result<(Vec<PathBuf>, u64), String> {
     let mut keepers = HashSet::new();
-    for group in &report.duplicates {
+    for group in groups {
         let path = Path::new(&group.keeper);
         let normalized = std::fs::canonicalize(path)
             .map(|canonical| strip_verbatim(&canonical))
@@ -397,7 +424,7 @@ fn collect_targets(report: &CleanupReport) -> Result<(Vec<PathBuf>, u64), String
     let mut seen = HashSet::new();
     let mut targets = Vec::new();
     let mut bytes = 0_u64;
-    for group in &report.duplicates {
+    for group in groups {
         for copy in &group.copies {
             let target = recycle_bin::validate_removable_file(Path::new(copy))
                 .map_err(|error| format!("{copy}: {error}"))?;
@@ -433,27 +460,8 @@ fn copies_label(count: usize) -> String {
 mod tests {
     use super::*;
     use std::fs;
-    use std::path::Path;
 
     use crate::modules::cleanup::DuplicateReport;
-
-    fn report(root: &Path, groups: Vec<DuplicateReport>) -> CleanupReport {
-        CleanupReport {
-            root: root.to_string_lossy().into_owned(),
-            files: 0,
-            bytes: 0,
-            apps: Vec::new(),
-            categories: Vec::new(),
-            top_files: Vec::new(),
-            duplicates: groups,
-            duplicate_bytes: 0,
-            docker: Default::default(),
-            warnings: Vec::new(),
-            started_at: String::new(),
-            finished_at: String::new(),
-            duplicates_incomplete: false,
-        }
-    }
 
     #[test]
     fn collect_targets_excluye_keeper_y_duplicados_repetidos() {
@@ -475,7 +483,7 @@ mod tests {
             size: 32,
         };
 
-        let (targets, bytes) = collect_targets(&report(dir.path(), vec![group])).unwrap();
+        let (targets, bytes) = collect_targets(&[group]).unwrap();
 
         assert_eq!(targets.len(), 2);
         assert_eq!(bytes, 64);
@@ -498,7 +506,7 @@ mod tests {
             size: 1,
         };
 
-        let error = collect_targets(&report(dir.path(), vec![group])).unwrap_err();
+        let error = collect_targets(&[group]).unwrap_err();
         assert!(error.contains("no-existe.bin"), "{error}");
     }
 }
