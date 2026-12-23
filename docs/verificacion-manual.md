@@ -4,12 +4,12 @@ Estas comprobaciones requieren un entorno que no está disponible en la sesión 
 desarrollo: remoto/CI, una VM limpia y un lector de pantalla humano. Docker real
 ya se verificó localmente; los comandos de abajo permiten repetirlo.
 
-Estado local ya verificado: 205 tests Rust, 68 checks de UI web headless,
+Estado local ya verificado: 202 tests Rust, 68 checks de UI web headless,
 clippy/fmt, instalador local, CI de GitHub Actions, extracción real ZIP/7z/RAR,
 headers de API, rutas largas, solo lectura, archivos bloqueados, placeholders de
 OneDrive, zoom 200%, Docker Desktop 4.94.0 / engine 29.8.2 y ventana nativa con
-vistas separadas (capturas visuales revisadas, incluso a tamaño mínimo) y
-listado de aplicaciones instaladas con envío de carpeta de prueba a la Papelera.
+vistas separadas (capturas visuales revisadas, incluso a tamaño mínimo),
+detalle de aplicaciones detectadas y envío de carpeta de prueba a la Papelera.
 
 ## 1. CI en GitHub Actions
 

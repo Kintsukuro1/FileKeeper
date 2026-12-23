@@ -74,8 +74,9 @@ Verificado localmente:
 
 - [x] `cargo test`, clippy, fmt y UI E2E.
 - [x] Ventana nativa Rust con barra lateral y vistas separadas (eframe/egui):
-  resumen, aplicaciones, duplicados, archivos, Docker y escaneo; accesos
-  directos sin consola.
+  resumen, aplicaciones detectadas, duplicados, archivos, Docker y escaneo;
+  accesos directos sin consola.
+- [x] Aplicaciones detectadas: detalle de carpetas y envío a la Papelera con confirmación.
 - [ ] Portar acciones de Bandeja y cuarentena a la ventana nativa.
 - [x] Instalador compila, instala, responde `--version` y desinstala limpio.
 - [x] Extracción real ZIP/7z/RAR y clasificación del contenido.
