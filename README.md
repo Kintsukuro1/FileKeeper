@@ -1,12 +1,6 @@
 # FileKeeper
 ## Una app, dos módulos
 
-- **Bandeja** (idea 28): clasifica Descargas, detecta duplicados, manda los
-  casos dudosos a `Revisar/` y permite deshacer. Implementada.
-- **Limpieza** (idea 29): escanea el disco, explica qué ocupa espacio y propone
-  limpieza segura. Dry-run y cuarentena con undo implementados; retención y
-  purga automática, pendientes.
-
 Comparten inventario, reglas, journal, capa de operaciones seguras y la UI.
 Separarlas duplicaría la mitad del código y crearía dos formas distintas de
 decidir qué se mueve o se borra.
